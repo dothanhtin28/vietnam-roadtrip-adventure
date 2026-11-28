@@ -65,7 +65,8 @@ globalThis.WindHiker=(()=>{
  }
  function draw(face,world,pose,mode,hurt=false,outfit,{clothing='trail',materials=false,closeup=false,portrait=false}={}){
   const local=['woman','elder','child'].includes(outfit),hero=!outfit,an=outfit==='anMay',feminine=an||['woman','fern','plum','azure','gold'].includes(outfit);
-  const faceMesh=an&&portrait?globalThis.TripAnMay:null;
+  const faceMesh=portrait?(an?globalThis.TripAnMay:hero?globalThis.TripHeroFace:null):null;
+  const faceMaterial=an?'anFace':'heroFace';
   const F={...fabric,...outfits[outfit],...(hero?TripData.clothing[clothing]?.colors:null)};
   const jacket=hurt?[174,78,60]:F.jacket;
   let joint='Spine';
@@ -156,9 +157,11 @@ globalThis.WindHiker=(()=>{
   const headScale=hero?1.12:outfit==='child'?1.13:1;
   const head=p=>headPoint(p,pose,mode,headScale);
   if(faceMesh){
-   loft([[0,1.992,.015,.045,.065],[0,2.04,-.018,.087,.082],[0,2.11,-.048,.129,.109],[0,2.21,-.066,.145,.108],[0,2.31,-.070,.115,.101]],F.skin,12,head);
+   const skull=hero?[[0,1.98,.026,.054,.077],[0,2.04,-.012,.108,.093],[0,2.12,-.035,.144,.117],[0,2.22,-.044,.157,.130],[0,2.32,-.050,.129,.104]]:
+    [[0,1.992,.015,.045,.065],[0,2.04,-.018,.087,.082],[0,2.11,-.048,.129,.109],[0,2.21,-.066,.145,.108],[0,2.31,-.070,.115,.101]];
+   loft(skull,F.skin,12,head);
    for(const triangle of faceMesh.triangles){
-    face(triangle.map(vertex=>world(head(vertex.pos))),[192,141,115],1,0,{kind:'anFace',uv:triangle.map(vertex=>vertex.uv)},joint);
+    face(triangle.map(vertex=>world(head(vertex.pos))),hero?[229,165,123]:[192,141,115],1,0,{kind:faceMaterial,uv:triangle.map(vertex=>vertex.uv)},joint);
    }
   }else loft([[0,1.98,.041,.064,.068],[0,2.01,.057,.122,.126],[0,2.08,.052,.171,.167],[0,2.18,.040,.193,.179],[0,2.29,.025,.173,.164],[0,2.37,.018,.101,.105]],F.skin,12,head);
   for(const side of [-1,1]){
@@ -168,7 +171,9 @@ globalThis.WindHiker=(()=>{
     const hoop=Array.from({length:9},(_,i)=>head([side*.174,2.087+Math.sin(i*TAU/9)*.027,.033+Math.cos(i*TAU/9)*.019]));
     for(const [i,p] of hoop.entries())limb(p,hoop[(i+1)%hoop.length],.004,.004,[186,148,79],5);
    }else{
-    const x=side*.185;blob([x,2.14,.025],.047,.064,.037,F.skin,8,head);blob([x*1.14,2.14,.034],.012,.036,.020,F.shade,6,head,.92);
+    const fitted=hero&&Boolean(faceMesh),x=side*(fitted ? .161 : .185);
+    blob([x,2.142,.025],fitted ? .033 : .047,.055,.034,F.skin,8,head);
+    blob([x*1.13,2.142,.035],.010,.032,.019,F.shade,6,head,.92);
    }
   }
   // Side-swept, angular-soft black hair. The rear fall and fringe are distinct.
@@ -184,6 +189,11 @@ globalThis.WindHiker=(()=>{
    blob([-.078,2.374,.114],.057,.016,.033,[68,64,60],10,head);
    blob([.053,2.377,.124],.052,.016,.032,[65,61,58],10,head);
    limb(head([-.024,2.373,.131]),head([.008,2.375,.132]),.005,.005,[142,112,88],6);
+  }else if(hero&&faceMesh){
+   loft([[0,2.105,-.083,.120,.081],[0,2.175,-.069,.150,.102],[0,2.242,-.05,.164,.127],[0,2.316,-.026,.171,.143],
+    [.006,2.386,-.015,.124,.121],[.035,2.421,-.017,.064,.090]],[55,38,29],14,head);
+   blob([-.098,2.35,.096],.116,.036,.092,[65,43,31],10,head);
+   blob([.075,2.34,.080],.101,.035,.087,[55,39,30],10,head);
   }else{
    loft([[0,2.103,-.064,.155,.090],[0,2.17,-.040,.192,.125],[0,2.235,-.024,.202,.152],[0,2.328,.004,.182,.168],[.014,2.395,.015,.127,.127],[.039,2.425,.010,.048,.068]],F.hair,12,head);
    blob([-.075,2.33,.118],.143,.071,.107,F.hair,10,head);
@@ -202,7 +212,7 @@ globalThis.WindHiker=(()=>{
     [[.144,2.344,.123],[.172,2.341,.175],[.096,2.276,.195],.051]
    ];
    for(const [i,[a,b,c,width]] of locks.entries()){
-    const shade=i%3===0?[58,41,32]:F.hair;
+    const shade=faceMesh?[[82,53,38],[59,42,33],[69,47,34]][i%3]:i%3===0?[58,41,32]:F.hair;
     const points=closeup?[a,between(a,b,.65),b,between(b,c,.65),c]:[a,b,c];
     const radii=closeup?[width*.58,width,width*.79,width*.42,.003]:[width*.65,width*.83,.003],sides=closeup?7:5;
     const rows=points.map((p,k)=>{

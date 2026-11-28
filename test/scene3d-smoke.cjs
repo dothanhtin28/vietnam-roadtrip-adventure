@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'), fs=require('node:fs'), path=require('node:path'), vm=require('node:vm');
 const root=path.join(__dirname,'..','map');
 const c=vm.createContext({});
-for(const f of ['data.js','engine.js','cafe.js','an-may.js','hiker3d.js','scene3d.js'])vm.runInContext(fs.readFileSync(path.join(root,f),'utf8'),c);
+for(const f of ['data.js','engine.js','cafe.js','portrait-mesh.js','an-may.js','hero-face.js','hiker3d.js','scene3d.js'])vm.runInContext(fs.readFileSync(path.join(root,f),'utf8'),c);
 const E=c.TripEngine, S=c.TripScene3D, fresh=E.fresh;
 const up=E.trip(2,3,'walk'),down=E.trip(3,2,'walk'),mid=up.distance/2;
 assert(Math.abs(up.distance-down.distance)<1e-6);
@@ -54,6 +54,18 @@ Rig.draw((vertices,_color,_light,_bias,material)=>{
 },v=>v,facePose,'walk',false,'anMay',{portrait:true});
 assert.equal(photoTriangles.length,portrait.triangles.length);
 assert(portrait.point(8,0).z>portrait.point(8,.7).z,'The nose must project in 3D');
+const hikerPortrait=c.TripHeroFace,hikerTriangles=[];
+const corner=[[0,0],[4,0],[4,4],[0,4]],pixels=new Uint8ClampedArray(4*4*4),pixelDepth=new Float32Array(4*4);
+c.TripPortraitMesh.rasterize([[0,1,2],[0,2,3]].map(ids=>({screen:ids.map(i=>corner[i]),uv:[[0,0],[0,0],[0,0]],eyeDepth:[1,1,1]})),
+ {width:1,height:1,data:Uint8ClampedArray.from([218,146,105,255])},{left:0,top:0,width:4,height:4,scale:1},pixels,pixelDepth);
+assert(pixels.every((value,index)=>value===[218,146,105,255][index%4]),'Shared triangle edges should leave no holes');
+Rig.draw((vertices,_color,_light,_bias,material,joint)=>{
+ if(material?.kind!=='heroFace')return;
+ assert.equal(joint,'Head');
+ assert(material.uv.flat().every(v=>v>=0&&v<hikerPortrait.textureSize));
+ check(...vertices.flat());hikerTriangles.push(vertices);
+},v=>v,facePose,'walk',false,undefined,{portrait:true,clothing:'moss'});
+assert.equal(hikerTriangles.length,hikerPortrait.triangles.length);
 const cafe=c.TripCafe;
 for(const [index,[role,pickup]] of [['player',7.35],['guest',7.78]].entries()){
  const shot=cafe.sample(pickup+.001)[role],cup=cafe.cups[index],dx=cup.x-shot.x,dz=cup.z-shot.z;
@@ -76,6 +88,11 @@ const gltf=JSON.parse(rigBinary.toString('utf8',20,20+rigBinary.readUInt32LE(12)
 assert(gltf.skins[0].joints.length>=12);
 assert.deepEqual(gltf.animations.map(clip=>clip.name),['Idle','Walk','TurnLeft','TurnRight']);
 assert.equal(typeof gltf.meshes[0].primitives[0].attributes.WEIGHTS_0,'number');
+const photo=gltf.meshes[0].primitives[1];
+assert.equal(gltf.accessors[photo.attributes.TEXCOORD_0].type,'VEC2');
+assert.equal(gltf.materials[photo.material].pbrMetallicRoughness.baseColorTexture.index,0);
+const atlas=gltf.bufferViews[gltf.images[0].bufferView],atlasStart=28+rigBinary.readUInt32LE(12)+atlas.byteOffset;
+assert.deepEqual(rigBinary.subarray(atlasStart,atlasStart+atlas.byteLength),fs.readFileSync(path.join(root,'assets','hero-face.jpg')));
 const gait=Array.from({length:100},()=>rig.pose({moving:true,speed:.98,actualSpeed:2.5,dt:1/60}));
 assert(gait.some(p=>p.feet[0]>.12),'Walking should land heel-first');
 assert(gait.some(p=>p.feet[0]<-.25),'Walking should push off from the toes');

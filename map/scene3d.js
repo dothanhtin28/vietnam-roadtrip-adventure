@@ -191,9 +191,9 @@ function attach(canvas){
  const localImages=Object.fromEntries(['woman','elder','child'].map(kind=>[kind,image('assets/resident-'+kind+'.webp')]));
  const grass=image('assets/ground-grass.webp'),dirt=image('assets/ground-trail.webp');
  const heroImages=Object.fromEntries(['shell','canvas','leather','cordura'].map(kind=>[kind,image('assets/hiker-'+kind+'.webp')]));
- const anFaceImage=image('assets/an-may-face.webp');
- const heroPatterns={};
- let grassPattern,dirtPattern,anFacePattern;
+ const portraitImages={anFace:image('assets/an-may-face.webp'),heroFace:image('assets/hero-face.jpg')};
+ const heroPatterns={},portraitPatterns={},portraitLayers={};
+ let grassPattern,dirtPattern;
  const render=({route,d,mode='walk',moving=false,seconds=0,orbit=0,look=0,viewpoint=false,camping=false,pickup=null,hazard=null,damage=false,pets=[],companion,clothing='trail',clothingPreview=false,socialGuests=null,roadGuests=[],shoreVisitors=[],romanceGuest=null,talkGuest=null,detained=false,bathSite=null,cafeSite=false,offset=0,speed=0,actualSpeed=0,viewDirection=actualSpeed<0?-1:1,jump=null,action='',actionTime=0,actionDuration=8,steer=0,reduced=false,clock=450,weather=E.weather(clock)})=>{
   if(action||clothingPreview)mode='walk';
   guestHits=[];
@@ -350,8 +350,19 @@ function attach(canvas){
   for(const [kind,bitmap] of Object.entries(heroImages)){
    if(!heroPatterns[kind]&&bitmap?.naturalWidth)heroPatterns[kind]=ctx.createPattern(bitmap,'repeat');
   }
-  if(!anFacePattern&&anFaceImage?.naturalWidth)anFacePattern=ctx.createPattern(anFaceImage,'no-repeat');
-  const actorOptions={clothing,materials:Boolean(heroPatterns.shell),closeup:clothingPreview};
+  for(const [kind,bitmap] of Object.entries(portraitImages)){
+   if(portraitPatterns[kind]||!bitmap?.naturalWidth)continue;
+   portraitPatterns[kind]=ctx.createPattern(bitmap,'no-repeat');
+   try{
+    const surface=document.createElement('canvas'),paint=surface.getContext('2d');
+    surface.width=bitmap.naturalWidth;surface.height=bitmap.naturalHeight;
+    paint.drawImage(bitmap,0,0);
+    portraitLayers[kind]={surface,paint,texture:paint.getImageData(0,0,surface.width,surface.height)};
+   }catch{
+    // Some file viewers restrict reading image pixels. The clipped texture still works there.
+   }
+  }
+  const actorOptions={clothing,materials:Boolean(heroPatterns.shell),closeup:clothingPreview,portrait:Boolean(portraitPatterns.heroFace)};
   function face(points,c,shade=1,bias=0,pattern=null,material=null,coverage=1,closeMesh=false){
    const ps=points.map(tr);if(ps.every(v=>v[2]<near)||ps.every(v=>v[2]>385))return;
    if(pattern)ps.forEach((p,i)=>{
@@ -371,14 +382,20 @@ function attach(canvas){
    if(clipped.length<3)return;
    const depth=clipped.reduce((n,p)=>n+p[2],0)/clipped.length, haze=cap((depth-35)/325,0,.86);
    const screen=clipped.map(([x,y,z])=>[W*.5+x*focal/z,horizon-y*focal/z]);
+   const photo=Boolean(portraitPatterns[material?.kind]);
+   if(photo&&screen.length===3){
+    const [[x0,y0],[x1,y1],[x2,y2]]=screen;
+    if((x1-x0)*(y2-y0)-(x2-x0)*(y1-y0)<=.025)return;
+   }
    if(screen.every(p=>p[0]<-4)||screen.every(p=>p[0]>W+4)||screen.every(p=>p[1]<-4)||screen.every(p=>p[1]>H+4))return;
    const opacity=layer===0&&panorama?.naturalWidth&&!viewpoint?coverage*(1-cap((depth-75)/175,0,.87)):coverage;
    faces.push({screen,color:'rgb('+c.map((n,i)=>Math.round(mix(n*shade,fog[i],haze))).join(',')+')',
-    depth:depth+bias,layer,opacity,pattern,material:material?.kind,closeMesh,
-    uv:pattern?clipped.map(p=>[p[3],p[4]]):null});
+    depth:depth+bias,layer,opacity,pattern,material:material?.kind,closeMesh,photo,
+    uv:pattern?clipped.map(p=>[p[3],p[4]]):null,eyeDepth:photo?clipped.map(p=>p[2]):null});
   }
   function heroFace(points,color,light,_bias,material){
-   face(points,color,light,-1.8,heroPatterns[material?.kind],material,1,true);
+   const portrait=portraitPatterns[material?.kind];
+   face(points,color,light,-1.8,portrait??heroPatterns[material?.kind],material,1,!portrait);
   }
   let actorRenderer='canvas';
   function projectHiker(scale,grade,footing){
@@ -781,9 +798,9 @@ function attach(canvas){
      pose=WindHiker.atTable(pose,{...shot,seatTop:cafe.seatTop,cup:local,guest:index===1});
     }
     WindHiker.draw((points,color,light,_bias,material)=>{
-     const photo=material?.kind==='anFace';
-     face(points,color,light,-.035,photo?anFacePattern:null,material,1,!photo);
-    },world,pose,'walk',false,index?'anMay':undefined,{clothing,closeup:true,portrait:Boolean(anFacePattern)});
+     const pattern=portraitPatterns[material?.kind];
+     face(points,color,light,-.035,pattern,material,1,!pattern);
+    },world,pose,'walk',false,index?'anMay':undefined,{clothing,closeup:true,portrait:Boolean(index?portraitPatterns.anFace:portraitPatterns.heroFace)});
     if(shot.held){
      const wrist=WindHiker.armPoints(pose)[1][2],center=world([wrist[0]-.092,wrist[1]+.012,wrist[2]+.016]);
      cupAt(center,yaw,shot.sip*.49,cupColors[index]);
@@ -987,13 +1004,13 @@ function attach(canvas){
    const determinant=du1*dv2-du2*dv1;
    if(Math.abs(determinant)<.01)return;
    const screenArea=Math.abs((x1-x0)*(y2-y0)-(x2-x0)*(y1-y0));
-   if(f.material&&screenArea<(f.material==='anFace'?.06:clothingPreview?22:57))return;
+   if(f.material&&screenArea<(f.photo ? .025 : clothingPreview?22:57))return;
    const ax=((x1-x0)*dv2-(x2-x0)*dv1)/determinant;
    const ay=((y1-y0)*dv2-(y2-y0)*dv1)/determinant;
    const bx=(du1*(x2-x0)-du2*(x1-x0))/determinant;
    const by=(du1*(y2-y0)-du2*(y1-y0))/determinant;
    ctx.save();
-   if(f.material)ctx.globalAlpha=f.material==='anFace'?1:f.material==='shell'?.14:.24;
+   if(f.material)ctx.globalAlpha=f.photo?1:f.material==='shell'?.14:.24;
    else ctx.globalAlpha=cap((48-f.depth)/22,0,.82)*(f.layer===1?1-wet*.60:1);
    ctx.transform(ax,ay,bx,by,x0-ax*u0-bx*v0,y0-ay*u0-by*v0);
    ctx.fillStyle=f.pattern;ctx.fill();
@@ -1016,8 +1033,30 @@ function attach(canvas){
     }
    }
   }
+  const flattened=new Set();
+  for(const [kind,portrait] of Object.entries(portraitLayers)){
+   const triangles=faces.filter(face=>face.material===kind&&face.photo&&face.screen.length===3);
+   if(!triangles.length)continue;
+   const points=triangles.flatMap(triangle=>triangle.screen);
+   const left=cap(Math.floor(Math.min(...points.map(p=>p[0]))),0,W),top=cap(Math.floor(Math.min(...points.map(p=>p[1]))),0,H);
+   const width=cap(Math.ceil(Math.max(...points.map(p=>p[0]))),0,W)-left,height=cap(Math.ceil(Math.max(...points.map(p=>p[1]))),0,H)-top;
+   if(width<=0||height<=0||width*height>36000)continue;
+   const scale=2,w=width*scale,h=height*scale;
+   const {surface,paint,texture}=portrait;
+   if(surface.width!==w||surface.height!==h||!portrait.frame){
+    surface.width=w;surface.height=h;portrait.frame=paint.createImageData(w,h);portrait.depth=new Float32Array(w*h);
+   }
+   const {frame,depth}=portrait;
+   frame.data.fill(0);depth.fill(0);
+   TripPortraitMesh.rasterize(triangles,texture,{left,top,scale,width:w,height:h},frame.data,depth);
+   paint.putImageData(frame,0,0);
+   triangles.forEach(triangle=>flattened.add(triangle));
+   const ordered=triangles.map(triangle=>triangle.depth).sort((a,b)=>a-b);
+   faces.push({sprite:surface,left,top,width,height,sway:0,opacity:1,layer:triangles[0].layer,depth:ordered[Math.floor(ordered.length*.5)]});
+  }
   faces.sort((a,b)=>a.layer-b.layer||b.depth-a.depth);
   for(const f of faces){
+   if(flattened.has(f))continue;
    if(f.label){
     ctx.font='600 13px system-ui';ctx.textAlign='center';
     ctx.strokeStyle='#243329';ctx.lineWidth=3;ctx.strokeText(f.label,f.x,f.y);
@@ -1034,8 +1073,14 @@ function attach(canvas){
     else ctx.drawImage(f.sprite,-f.width*.5,-f.height,f.width,f.height);
     ctx.restore();continue;
    }
-   ctx.beginPath();ctx.moveTo(...f.screen[0]);
-   for(let i=1;i<f.screen.length;i++)ctx.lineTo(...f.screen[i]);
+   let polygon=f.screen;
+   if(f.photo){
+    // Extend the painted edges under adjacent triangles to cover Canvas antialiasing gaps.
+    const x=polygon.reduce((sum,p)=>sum+p[0],0)/polygon.length,y=polygon.reduce((sum,p)=>sum+p[1],0)/polygon.length;
+    polygon=polygon.map(([u,v])=>{const fill=.63/Math.max(.8,Math.hypot(u-x,v-y));return [u+(u-x)*fill,v+(v-y)*fill];});
+   }
+   ctx.beginPath();ctx.moveTo(...polygon[0]);
+   for(let i=1;i<polygon.length;i++)ctx.lineTo(...polygon[i]);
    ctx.closePath();ctx.fillStyle=f.color;
    if(f.opacity<1){
     ctx.globalAlpha=f.opacity;ctx.fill();ctx.globalAlpha=1;

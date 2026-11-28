@@ -1,0 +1,45 @@
+'use strict';
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const {execFileSync}=require('node:child_process');
+const root=path.resolve(__dirname,'..');
+const portraits={
+ 'an-may':{source:'an-may.js',global:'TripAnMay',file:'an-may-face.webp',
+  front:({x,pixelY})=>[349-x/.00138,pixelY],
+  side:({x,z,pixelY})=>[1048+(z-.172)*435-Math.abs(x)*620,pixelY-9+Math.abs(x)*88]},
+ hero:{source:'hero-face.js',global:'TripHeroFace',file:'hero-face.jpg',
+  front:({x,pixelY})=>[324-x/.00145,pixelY],
+  side:({x,z,pixelY})=>[1024+(z-.177)*420-Math.abs(x)*575,pixelY*.99-3+Math.abs(x)*14]}
+};
+const [character,sheet]=process.argv.slice(2),portrait=portraits[character];
+if(!portrait||!sheet)throw Error('Usage: node tools/bake-face-atlas.cjs <hero|an-may> <1254 x 1254 reference sheet>');
+const shape=vm.createContext({});
+for(const file of ['portrait-mesh.js',portrait.source])vm.runInContext(fs.readFileSync(path.join(root,'map',file),'utf8'),shape);
+const {textureSize:size,end,rowCount,point,smooth}=shape[portrait.global];
+const normalize=(file,width,height)=>execFileSync('magick',[file,'-resize',width+'x'+height+'!','-alpha','off','-depth','8','rgb:-'],{maxBuffer:7_000_000});
+const photos=normalize(sheet,1254,1254);
+const original=character==='an-may'?normalize(path.join(root,'map/assets/creator-an.webp'),169,440):null;
+const output=Buffer.alloc(size*size*3);
+const lerp=(a,b,t)=>a+(b-a)*t;
+function color(raw,width,height,x,y){
+ const column=Math.max(0,Math.min(width-2,Math.floor(x))),row=Math.max(0,Math.min(height-2,Math.floor(y)));
+ const start=(row*width+column)*3;
+ return Array.from({length:3},(_,i)=>lerp(
+  lerp(raw[start+i],raw[start+i+3],x-column),
+  lerp(raw[start+i+width*3],raw[start+i+width*3+3],x-column),y-row
+ ));
+}
+for(let v=0;v<size;v++)for(let u=0;u<size;u++){
+ const angle=(u/(size-1)*2-1)*end;
+ const surface=point(v/(size-1)*(rowCount-1),angle);
+ // The two photos share the eye and nose landmarks on the surface.
+ const face=color(photos,1254,1254,...portrait.front(surface));
+ const side=color(photos,1254,1254,...portrait.side(surface));
+ const sideWeight=smooth((Math.abs(angle)-.73)/.64)*.91;
+ const {x,z,pixelY}=surface;
+ const precise=original?color(original,169,440,92.8+(z-.172)*90-x*110,38.6+(pixelY-266)*.145+x*31):face;
+ const preciseWeight=original?smooth((pixelY-221)/35)*smooth((447-pixelY)/33)*smooth((.69-Math.abs(angle))/.35)*.46:0;
+ for(let i=0;i<3;i++)output[(v*size+u)*3+i]=Math.round(lerp(lerp(face[i],side[i],sideWeight),precise[i],preciseWeight));
+}
+execFileSync('magick',['-size',size+'x'+size,'-depth','8','rgb:-','-quality','90',path.join(root,'map/assets',portrait.file)],{input:output});
