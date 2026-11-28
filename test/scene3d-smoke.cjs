@@ -99,6 +99,34 @@ assert.equal(rigBinary.readUInt32LE(8),rigBinary.length);
 const gltf=JSON.parse(rigBinary.toString('utf8',20,20+rigBinary.readUInt32LE(12)));
 assert(gltf.skins[0].joints.length>=12);
 assert.deepEqual(gltf.animations.map(clip=>clip.name),['Idle','Walk','TurnLeft','TurnRight']);
+assert.match(gltf.asset.generator,/Blender/);
+const nodeParents=gltf.nodes.map((_,index)=>gltf.nodes.findIndex(node=>node.children?.includes(index)));
+function jointPosition(clipName,foot,frame){
+ const clip=gltf.animations.find(clip=>clip.name===clipName),binaryStart=28+rigBinary.readUInt32LE(12);
+ const read=(node,path,size)=>{
+  const entry=clip.channels.find(channel=>channel.target.node===node&&channel.target.path===path);
+  const a=gltf.accessors[clip.samplers[entry.sampler].output],v=gltf.bufferViews[a.bufferView];
+  return Array.from({length:size},(_,i)=>rigBinary.readFloatLE(binaryStart+v.byteOffset+(a.byteOffset??0)+(frame*size+i)*4));
+ };
+ const index=gltf.nodes.findIndex(node=>node.name===foot);
+ let point=read(index,'translation',3);
+ for(let parent=nodeParents[index];parent!==-1;parent=nodeParents[parent]){
+  const [x,y,z]=point,[a,b,c,w]=read(parent,'rotation',4),[px,py,pz]=read(parent,'translation',3);
+  const u=2*(b*z-c*y),v=2*(c*x-a*z),k=2*(a*y-b*x);
+  point=[x+w*u+b*k-c*v+px,y+w*v+c*u-a*k+py,z+w*k+a*v-b*u+pz];
+ }
+ return point;
+}
+const planting=jointPosition('Walk','LeftFoot',9),pushing=jointPosition('Walk','LeftFoot',24);
+assert(Math.abs(pushing[2]-planting[2]+15/60*gltf.asset.extras.stride)<.004,'The planted foot must cancel forward progress');
+assert(jointPosition('Walk','RightFoot',18)[1]-planting[1]>.22,'The swing foot should lift above the road');
+for(const [direction,foot,sign] of [['Left','RightFoot',-1],['Right','LeftFoot',1]]){
+ const during=frame=>{
+  const [x,,z]=jointPosition('Turn'+direction,foot,frame),angle=sign*Math.PI*frame/48;
+  return [x*Math.cos(angle)+z*Math.sin(angle),z*Math.cos(angle)-x*Math.sin(angle)];
+ };
+ assert(Math.hypot(...during(14).map((position,i)=>position-during(5)[i]))<.006,'The support foot should stay put during a pivot');
+}
 assert.equal(typeof gltf.meshes[0].primitives[0].attributes.WEIGHTS_0,'number');
 const photo=gltf.meshes[0].primitives[1];
 assert.equal(gltf.accessors[photo.attributes.TEXCOORD_0].type,'VEC2');

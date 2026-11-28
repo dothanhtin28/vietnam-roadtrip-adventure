@@ -189,6 +189,7 @@ function attach(canvas){
  const cafeGuest=WindHiker.create(Math.PI*.55);
  let cafeGuestPrevious=null;
  const hikerMotion=globalThis.TrailHikerMotion?.create();
+ let webglWasDrawn=false;
  const npcRoutes=new Map(),roadActors=new Map(),stopActors=new Map();
  let guestHits=[];
  const image=src=>{
@@ -930,6 +931,8 @@ function attach(canvas){
     WindHiker.draw(heroFace,([x,y,z])=>shift(pos,x*scale,(y+z*grade)*scale+footing+lift,z*scale),pose,mode,damage,undefined,actorOptions);
    }
   }
+  if(webglWasDrawn&&actorRenderer!=='webgl')hikerMotion?.reset();
+  webglWasDrawn=actorRenderer==='webgl';
   if(canvas.dataset&&canvas.dataset.characterRenderer!==actorRenderer)canvas.dataset.characterRenderer=actorRenderer;
   if(companion&&mode==='walk'){
    const trail=E.sample(route,d-viewDirection*3.4);
@@ -1196,7 +1199,7 @@ function attach(canvas){
  }
  return {render,hitGuest,nearbyGuests:()=>guestHits.filter(hit=>hit.canTalk).sort((a,b)=>a.proximity-b.proximity),reset:()=>{
   angle=null;camera=null;cameraLook=null;actorYaw=null;actorPosition=null;yawVelocity=0;lastFrame=null;qualityCheck=null;wet=null;rain=null;heat=null;dark=null;zoom=1;wheelAngle=0;
-  guestHits=[];roadActors.clear();stopActors.clear();cafeGuestPrevious=null;cafeGuest.reset();actor.reset();follower.reset();hikerMotion?.reset();
+  guestHits=[];roadActors.clear();stopActors.clear();cafeGuestPrevious=null;cafeGuest.reset();actor.reset();follower.reset();hikerMotion?.reset();webglWasDrawn=false;
  }};
 }
 return {attach,land,stepGuest};

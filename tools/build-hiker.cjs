@@ -1,8 +1,10 @@
 'use strict';
 const fs = require('node:fs');
+const os = require('node:os');
 const vm = require('node:vm');
 const path = require('node:path');
-const { Vector3, Quaternion, Euler, Color, BufferGeometry, Float32BufferAttribute, Matrix4 } = require('three');
+const { execFileSync } = require('node:child_process');
+const { Vector3, Color, BufferGeometry, Float32BufferAttribute, Matrix4 } = require('three');
 const root = path.join(__dirname, '..');
 const source = vm.createContext({});
 for (const file of ['data.js', 'portrait-mesh.js', 'hero-face.js', 'hiker3d.js']) {
@@ -11,7 +13,6 @@ for (const file of ['data.js', 'portrait-mesh.js', 'hero-face.js', 'hiker3d.js']
 const { WindHiker } = source;
 const rest = WindHiker.create().pose({ dt: 0 });
 const vector = a => new Vector3(...a);
-const rotation = (x = 0, y = 0, z = 0) => new Quaternion().setFromEuler(new Euler(x, y, z));
 const joints = [], inverse = [], jointIndex = new Map();
 function add(name, parent, origin, end) {
   jointIndex.set(name, joints.length);
@@ -102,57 +103,34 @@ const primitives = groups.map(({ positions, colors, uvs, bones, weights, indices
   return { attributes, indices: data(indices, Uint16Array, 'SCALAR', false, 34963), material };
 });
 
-function transforms(pose) {
-  const result = new Map(), spine = rotation(pose.lean, pose.twist, -pose.roll);
-  const origin = new Vector3(pose.hipShift, 1.14 + pose.bob, 0);
-  const upper = point => vector(point).sub(joints[0].origin).applyQuaternion(spine).add(origin);
-  const bind = (name, pos, end, q) => {
-    const joint = joints[jointIndex.get(name)];
-    result.set(name, { pos, q: end ? new Quaternion().setFromUnitVectors(joint.axis, end.clone().sub(pos).normalize()) : q });
-  };
-  bind('Spine', origin, null, spine);
-  bind('Head', upper([0, 2.19, .05]), null, spine.clone().multiply(rotation(-pose.lookUp, pose.faceYaw)));
-  bind('Pack', upper([pose.pack * .045, 1.48 + pose.pack * .013, -.3 + pose.pack * .032]), null, spine.clone().multiply(rotation(pose.pack * .05)));
-  for (const [i, side] of ['Left', 'Right'].entries()) {
-    const [hip, knee, ankle] = pose.legs[i].map(vector), [shoulder, elbow, hand] = pose.arms[i].map(upper);
-    bind(side + 'Thigh', hip, knee);
-    bind(side + 'Shin', knee, ankle);
-    bind(side + 'Foot', ankle, null, rotation(-pose.feet[i]));
-    bind(side + 'UpperArm', shoulder, elbow);
-    bind(side + 'Forearm', elbow, hand);
-  }
-  return joints.map(({ name, parent }) => {
-    const { pos, q } = result.get(name);
-    if (!parent) return { pos, q };
-    const base = result.get(parent), inverseRotation = base.q.clone().invert();
-    return { pos: pos.clone().sub(base.pos).applyQuaternion(inverseRotation), q: inverseRotation.multiply(q) };
-  });
+const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'roadtrip-motion-'));
+let motion;
+try {
+  const rigPath = path.join(temporary, 'rig.json'), motionPath = path.join(temporary, 'motion.json');
+  fs.writeFileSync(rigPath, JSON.stringify({
+    joints: joints.map(({ name, origin, axis, parent }) => ({ name, parent, origin: origin.toArray(), axis: axis?.toArray() ?? null })),
+    wrists: rest.arms.map(arm => arm[2])
+  }));
+  execFileSync(process.env.HIKER_BLENDER || 'blender', [
+    '-b', '--python-exit-code', '1', '--python', path.join(__dirname, 'author-hiker-motion.py'), '--', rigPath, motionPath
+  ], { stdio: 'inherit', env: { ...process.env, BLENDER_USER_CONFIG: temporary } });
+  motion = JSON.parse(fs.readFileSync(motionPath, 'utf8'));
+} finally {
+  fs.rmSync(temporary, { recursive: true, force: true });
 }
-
-const idle = WindHiker.create(), stride = WindHiker.create(), left = WindHiker.create(), right = WindHiker.create();
-const strideFrames = 48, strideLength = 2 * .49 / .64;
-const strideTick = () => stride.pose({ moving: true, actualSpeed: 2.5, dt: 1 / strideFrames, distance: strideLength / strideFrames });
-const turnTick = (rig, direction) => rig.pose({ turnDelta: direction * 2 * Math.PI / (4.8 * 24), dt: 1 / 60 });
-for (let i = 0; i < 96; i++) { strideTick(); turnTick(left, -1); turnTick(right, 1); }
 const animations = [];
-function clip(name, duration, count, sample) {
-  const frames = Array.from({ length: count }, (_, i) => transforms(sample(i / count)));
-  frames.push(frames[0]);
-  const time = data(frames.map((_, i) => i * duration / count), Float32Array, 'SCALAR', true);
+for (const { name, duration, frames } of motion.clips) {
+  const time = data(frames.map((_, i) => i * duration / (frames.length - 1)), Float32Array, 'SCALAR', true);
   const samplers = [], channels = [];
   for (const [i] of joints.entries()) {
     for (const [type, property, size] of [['translation', 'pos', 'VEC3'], ['rotation', 'q', 'VEC4']]) {
-      const output = data(frames.flatMap(frame => frame[i][property].toArray()), Float32Array, size);
+      const output = data(frames.flatMap(frame => frame[i][property]), Float32Array, size);
       channels.push({ sampler: samplers.length, target: { node: i, path: type } });
       samplers.push({ input: time, output, interpolation: 'LINEAR' });
     }
   }
   animations.push({ name, channels, samplers });
 }
-clip('Idle', Math.PI * 2 / 2.4, 32, t => idle.pose({ seconds: t * Math.PI * 2 / 2.4, dt: 1 / 32 }));
-clip('Walk', 1, strideFrames, strideTick);
-clip('TurnLeft', .54, 24, () => turnTick(left, -1));
-clip('TurnRight', .54, 24, () => turnTick(right, 1));
 
 const nodes = joints.map(({ name, parent, origin }) => {
   const translation = parent ? origin.clone().sub(joints[jointIndex.get(parent)].origin) : origin;
@@ -164,7 +142,8 @@ const inverseBindMatrices = data(inverse, Float32Array, 'MAT4');
 const faceImage = bufferView(fs.readFileSync(path.join(root, 'map', 'assets', 'hero-face.jpg')));
 const binary = Buffer.concat(chunks);
 const json = {
-  asset: { version: '2.0', generator: 'Vietnam Roadtrip hiker rig' },
+  asset: { version: '2.0', generator: 'Vietnam Roadtrip hiker rig with Blender ' + motion.blender,
+    extras: { stride: motion.stride, stance: motion.stance } },
   scenes: [{ nodes: [0, nodes.length - 1] }], scene: 0, nodes,
   meshes: [{ primitives }],
   images: [{ name: 'TrailFaceAtlas', mimeType: 'image/jpeg', bufferView: faceImage }],
