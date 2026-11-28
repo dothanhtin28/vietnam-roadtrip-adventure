@@ -9,7 +9,8 @@ globalThis.WindHiker=(()=>{
  const between=(a,b,t)=>a.map((v,i)=>mix(v,b[i],t));
  const sun=unit([-.65,.83,-.48]);
  const worldScale=Object.freeze({hero:.705,fern:.681,indigo:.713,plum:.689,azure:.688,gold:.674,anMay:.69,woman:.676,elder:.662,child:.49});
- const heroHeadScale=1;
+ const adultHead={width:.81,height:.85,depth:.87,chinLift:.034};
+ const childHead={width:1.13,height:1.13,depth:1.13,chinLift:0};
  const fabric={jacket:[103,120,63],light:[140,151,83],cuff:[63,73,51],pants:[115,92,68],pantsEdge:[84,79,66],shoe:[99,71,48],sole:[44,46,44],skin:[231,169,127],shade:[188,112,83],hair:[48,35,28],green:[103,110,63],greenDark:[63,79,48],strap:[98,75,58],trim:[212,174,107],metal:[163,169,148],bottle:[103,150,151],scarf:[76,102,81],white:[248,231,200]};
  const outfits={
   fern:{jacket:[97,116,66],light:[132,147,90],pants:[145,128,98],green:[94,104,68],greenDark:[64,76,50]},
@@ -28,10 +29,11 @@ globalThis.WindHiker=(()=>{
   const twist=pose.twist*clamp(y/.65,0,1),x=p[0]*Math.cos(twist)+z*Math.sin(twist),forward=z*Math.cos(twist)-p[0]*Math.sin(twist);
   return [x*Math.cos(roll)+y*Math.sin(roll)+pose.hipShift,1.14+y*Math.cos(roll)-x*Math.sin(roll)+pose.bob,forward+y*pose.lean];
  }
- function headPoint(p,pose,mode,scale){
+ function headPoint(p,pose,mode,proportions=adultHead){
   const yaw=pose.faceYaw,nod=pose.lookUp;
-  const x=p[0]*scale,y=(p[1]-1.99)*scale-.19,z=(p[2]-.05)*scale;
-  return upperPoint([x*Math.cos(yaw)+z*Math.sin(yaw),2.18+y*Math.cos(nod)+z*Math.sin(nod),.05+z*Math.cos(yaw)-x*Math.sin(yaw)],pose,mode);
+  const {width,height,depth,chinLift}=proportions;
+  const x=p[0]*width,y=(p[1]-1.99)*height-.19,z=(p[2]-.05)*depth;
+  return upperPoint([x*Math.cos(yaw)+z*Math.sin(yaw),2.18+chinLift+y*Math.cos(nod)+z*Math.sin(nod),.05+z*Math.cos(yaw)-x*Math.sin(yaw)],pose,mode);
  }
  function chain(root,goal,a,b,pole){
   const direction=unit(sub(goal,root)),reach=clamp(Math.hypot(...sub(goal,root)),Math.abs(a-b)+.001,a+b-.001);
@@ -60,7 +62,7 @@ globalThis.WindHiker=(()=>{
   const seated={...pose,crouch,legs,feet:pose.feet.map(pitch=>pitch*(1-seat)),lean:pose.lean*(1-seat)+.075*seat,
    lookUp:-.10*sip,poles:false,cafeReach:reach};
   if(cup){
-   const lips=headPoint(guest?[0,2.078,.205]:[0,2.066,.190],seated,'walk',guest?1:heroHeadScale);
+   const lips=headPoint(guest?[0,2.078,.205]:[0,2.066,.190],seated,'walk');
    seated.cafeHand=between(plus(cup,[.092,-.012,-.016]),plus(lips,[.092,-.077,.097]),rise);
   }
   return seated;
@@ -156,10 +158,9 @@ globalThis.WindHiker=(()=>{
    limb(upper([.104,1.899,.105]),upper([-.097,1.864,.166]),.039,.035,F.scarf,9);
   }
   blob([0,1.79,-.145],.235,.135,.106,F.light,10,upper,.9);
-  limb(upper([0,1.92,.025]),upper([0,2.045,.033]),.099,.112,F.skin,8);
+  limb(upper([0,1.92,.025]),upper([0,2.065,.033]),.084,.095,F.skin,8);
   joint='Head';
-  const headScale=hero?heroHeadScale:outfit==='child'?1.13:1;
-  const head=p=>headPoint(p,pose,mode,headScale);
+  const head=p=>headPoint(p,pose,mode,outfit==='child'?childHead:adultHead);
   if(faceMesh){
    const skull=standardFace?[[0,1.98,.026,.054,.077],[0,2.04,-.012,.108,.093],[0,2.12,-.035,.144,.117],[0,2.22,-.044,.157,.130],[0,2.32,-.050,.129,.104]]:
     [[0,1.992,.015,.045,.065],[0,2.04,-.018,.087,.082],[0,2.11,-.048,.129,.109],[0,2.21,-.066,.145,.108],[0,2.31,-.070,.115,.101]];
@@ -221,11 +222,16 @@ globalThis.WindHiker=(()=>{
    for(const [i,[a,b,c,width]] of locks.entries()){
     const shade=faceMesh?[[82,53,38],[59,42,33],[69,47,34]][i%3]:i%3===0?[58,41,32]:F.hair;
     const points=closeup?[a,between(a,b,.65),b,between(b,c,.65),c]:[a,b,c];
-    const radii=closeup?[width*.58,width,width*.79,width*.42,.003]:[width*.65,width*.83,.003],sides=closeup?7:5;
+    const size=width*.84;
+    const radii=closeup?[size*.58,size,size*.79,size*.42,.003]:[size*.65,size*.83,.003],sides=closeup?7:5;
     const rows=points.map((p,k)=>{
      const tangent=unit(sub(points[Math.min(points.length-1,k+1)],points[Math.max(0,k-1)]));
      const normal=unit(cross(tangent,[0,0,1])),depth=cross(tangent,normal);
-     return rings[sides].map(([x,y])=>head(plus(p,plus(times(normal,x*radii[k]),times(depth,y*radii[k]*.68)))));
+     return rings[sides].map(([x,y])=>{
+      const vertex=plus(p,plus(times(normal,x*radii[k]),times(depth,y*radii[k]*.68)));
+      vertex[1]-=Math.max(0,vertex[1]-2.35)*.15;
+      return head(vertex);
+     });
     });
     for(let k=1;k<rows.length;k++)for(let j=0;j<sides;j++){
      const n=(j+1)%sides;

@@ -92,16 +92,26 @@ for(const [stage,time] of [['approach',1],['enter',3],['asleep',4.6],['exit',6.8
 }
 scene.render({route:E.profile(0,1),d:20,mode:'cart',moving:true,actualSpeed:3,seconds:3});
 const Rig=c.WindHiker, rig=Rig.create();
-function meshHeight(outfit){
+function measureHiker(outfit,portraitKind){
  const scale=Rig.worldScale[outfit??'hero'];
- const levels=[];
- Rig.draw(points=>levels.push(...points.map(([,y])=>y)),point=>point,Rig.create().pose({dt:0}),'walk',false,outfit,{portrait:true});
- return (Math.max(...levels)-Math.min(...levels))*scale;
+ const levels=[],faceX=[],faceY=[];
+ Rig.draw((points,_color,_light,_bias,material)=>{
+  for(const [x,y] of points){
+   levels.push(y);
+   if(material?.kind.endsWith('Face')){faceX.push(x);faceY.push(y);}
+  }
+ },point=>point,Rig.create().pose({dt:0}),'walk',false,outfit,{portrait:true,portraitKind});
+ const span=values=>(Math.max(...values)-Math.min(...values))*scale;
+ return {height:span(levels),faceWidth:span(faceX),faceHeight:span(faceY)};
 }
-assert(meshHeight()>=1.73&&meshHeight()<=1.83);
-assert(meshHeight('fern')>=1.62&&meshHeight('fern')<=1.72);
-assert(meshHeight()-meshHeight('fern')<.19,'Player and adult companion must use the same world unit scale');
-assert(meshHeight('child')<meshHeight('fern')*.80);
+const heroMesh=measureHiker(),linhMesh=measureHiker('fern','linhFace');
+assert(heroMesh.height>=1.73&&heroMesh.height<=1.83);
+assert(linhMesh.height>=1.62&&linhMesh.height<=1.72);
+assert(heroMesh.height-linhMesh.height<.19,'Player and adult companion must use the same world unit scale');
+assert(measureHiker('child').height<linhMesh.height*.80);
+for(const {height,faceWidth,faceHeight} of [heroMesh,linhMesh,measureHiker('anMay')]){
+ assert(faceWidth<height*.115&&faceHeight<height*.12,'Portrait mesh must match adult body proportions');
+}
 let linhPortrait=0;
 Rig.draw((points,_color,_light,_bias,material)=>{
  if(material?.kind!=='linhFace')return;
@@ -206,6 +216,8 @@ for(const [direction,foot,sign] of [['Left','RightFoot',-1],['Right','LeftFoot',
 }
 assert.equal(typeof gltf.meshes[0].primitives[0].attributes.WEIGHTS_0,'number');
 const photo=gltf.meshes[0].primitives[1];
+const faceBounds=gltf.accessors[photo.attributes.POSITION];
+assert(faceBounds.max[0]-faceBounds.min[0]<.27&&faceBounds.max[1]-faceBounds.min[1]<.29);
 assert.equal(gltf.accessors[photo.attributes.TEXCOORD_0].type,'VEC2');
 assert.equal(gltf.materials[photo.material].pbrMetallicRoughness.baseColorTexture.index,0);
 assert.equal(gltf.meshes[0].primitives.slice(2).every(part=>Number.isInteger(part.attributes.TEXCOORD_0)),true);
