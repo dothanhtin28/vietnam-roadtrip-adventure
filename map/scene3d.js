@@ -249,7 +249,7 @@ function attach(canvas){
  let ctx=null;
  try{ctx=canvas.getContext('2d',{alpha:false});}catch{}
  if(!ctx)return null;
- let angle=null,camera=null,cameraLook=null,lastFrame=null,actorYaw=null,actorPosition=null,yawVelocity=0,zoom=1,wheelAngle=0,wet=null,rain=null,heat=null,dark=null;
+ let angle=null,camera=null,cameraLook=null,lastFrame=null,actorYaw=null,actorPosition=null,yawVelocity=0,zoom=1,lens=null,wheelAngle=0,wet=null,rain=null,heat=null,dark=null;
  let densityScale=1,frameAverage=.025,qualityCheck=null;
  const actor=WindHiker.create(),follower=WindHiker.create(Math.PI*.63);
  let companionWalk=null;
@@ -273,7 +273,7 @@ function attach(canvas){
  for(const id of Object.keys(D.companions))portraitImages[id+'Face']=image('assets/companion-'+id+'-face.webp');
  const heroPatterns={},portraitPatterns={},portraitLayers={};
  let grassPattern,dirtPattern,stonePattern;
- const render=({route,d,mode='walk',moving=false,seconds=0,orbit=0,look=0,viewpoint=false,camping=false,pickup=null,hazard=null,damage=false,pets=[],companion,clothing='trail',clothingPreview=false,socialGuests=null,roadGuests=[],shoreVisitors=[],romanceGuest=null,talkGuest=null,detained=false,bathSite=null,cafeSite=false,offset=0,speed=0,actualSpeed=0,viewDirection=actualSpeed<0?-1:1,jump=null,action='',actionTime=0,actionDuration=8,steer=0,reduced=false,clock=450,weather=E.weather(clock)})=>{
+ const render=({route,d,mode='walk',moving=false,seconds=0,orbit=0,look=0,viewpoint=false,cameraZoom=1,camping=false,pickup=null,hazard=null,damage=false,pets=[],companion,clothing='trail',clothingPreview=false,socialGuests=null,roadGuests=[],shoreVisitors=[],romanceGuest=null,talkGuest=null,detained=false,bathSite=null,cafeSite=false,offset=0,speed=0,actualSpeed=0,viewDirection=actualSpeed<0?-1:1,jump=null,action='',actionTime=0,actionDuration=8,steer=0,reduced=false,clock=450,weather=E.weather(clock)})=>{
   if(action||clothingPreview)mode='walk';
   guestHits=[];
   const frameGap=lastFrame===null?.033:seconds-lastFrame,dt=cap(frameGap,0,.08);lastFrame=seconds;
@@ -376,16 +376,26 @@ function attach(canvas){
   if(!camera||Math.hypot(want.x-camera.x,want.z-camera.z)>24)camera=want;
   else{const a=1-Math.exp(-dt*12);camera={x:mix(camera.x,want.x,a),h:mix(camera.h,want.h,a*.82),z:mix(camera.z,want.z,a)};}
   zoom=mix(zoom,reduced?1:1-cap(Math.abs(actualSpeed)/100,0,.5)*.14,1-Math.exp(-dt*3));
+  lens=lens===null||reduced?cameraZoom:mix(lens,cameraZoom,1-Math.exp(-dt*12));
   wheelAngle+=actualSpeed*dt/.42;
-  const lookTarget=sleep?-.14:mix(look+(clothingPreview?-.10:0),-.182,framing);
-  cameraLook=cameraLook===null?lookTarget:mix(cameraLook,lookTarget,1-Math.exp(-dt*9));
-  const cam=camera,pitch=.08-cameraLook,cp=Math.cos(pitch),sp=Math.sin(pitch),focal=Math.min(W*.91,H*1.07)*zoom,horizon=H*.43;
+  const cam=camera,focal=Math.min(W*.91,H*1.07)*zoom*lens,horizon=H*.43;
+  let baseLook=clothingPreview?-.10:0;
+  if(mode==='walk'&&!viewpoint&&!sleep&&!cafeScene){
+   // Keep the character in frame as the lens narrows, while preserving manual tilt.
+   const forward=(pos.x-cam.x)*fx+(pos.z-cam.z)*fz;
+   const height=pos.h+(clothingPreview?1.43:1.04);
+   const centered=.08-Math.atan2(cam.h-height,Math.max(2,forward))+Math.atan(.09*H/focal);
+   baseLook=mix(baseLook,centered,smooth(cap((lens-1)/.8,0,1)));
+  }
+  const lookTarget=sleep?-.14:mix(look+baseLook,-.182,framing);
+  cameraLook=cameraLook===null||reduced?lookTarget:mix(cameraLook,lookTarget,1-Math.exp(-dt*9));
+  const pitch=.08-cameraLook,cp=Math.cos(pitch),sp=Math.sin(pitch);
   const skyShift=cameraLook*focal*.94;
   const bg=ctx.createLinearGradient(0,0,0,H);bg.addColorStop(0,'#5b9fae');bg.addColorStop(.38,'#b3d0c3');bg.addColorStop(.62,'#f3e8bb');bg.addColorStop(1,'#9eb389');ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
   if(panorama?.naturalWidth){
    const plate=(bitmap,opacity,y)=>{
-    const span=Math.max(W*1.52,H*1.9),height=span*bitmap.naturalHeight/bitmap.naturalWidth;
-    const shift=(angle-2.25)*span/Math.PI+span*.23;
+    const span=Math.max(W*1.52,H*1.9)*lens,height=span*bitmap.naturalHeight/bitmap.naturalWidth;
+    const shift=(angle-2.25)*span/Math.PI+span*.23+(lens-1)*W*.5;
     for(let i=Math.floor(shift/span);i*span-shift<W;i++){
      const x=i*span-shift,mirrored=i%2!==0;
      ctx.save();ctx.globalAlpha=opacity;
@@ -1409,7 +1419,7 @@ function attach(canvas){
   return guestHits.filter(hit=>y>=hit.top&&y<=hit.bottom&&(x>=hit.left&&x<=hit.right||y<hit.top+22&&Math.abs(x-hit.center)<hit.labelWidth)).sort((a,b)=>a.depth-b.depth)[0];
  }
  return {render,hitGuest,nearbyGuests:()=>guestHits.filter(hit=>hit.canTalk).sort((a,b)=>a.proximity-b.proximity),reset:()=>{
-  angle=null;camera=null;cameraLook=null;actorYaw=null;actorPosition=null;yawVelocity=0;lastFrame=null;qualityCheck=null;wet=null;rain=null;heat=null;dark=null;zoom=1;wheelAngle=0;
+  angle=null;camera=null;cameraLook=null;actorYaw=null;actorPosition=null;yawVelocity=0;lastFrame=null;qualityCheck=null;wet=null;rain=null;heat=null;dark=null;zoom=1;lens=null;wheelAngle=0;
   guestHits=[];roadActors.clear();stopActors.clear();cafeGuestPrevious=null;companionWalk=null;cafeGuest.reset();actor.reset();follower.reset();hikerMotion?.reset();webglWasDrawn=false;
  }};
 }

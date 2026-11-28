@@ -6,6 +6,7 @@ Mở `index.html` sau khi pull. Game mở ở góc nhìn 3D và chạy bằng HT
 - Game mở ở góc nhìn thứ ba. Giữ **W / ↑** để tiến, **S / ↓** để lùi, **A / ←** hoặc **D / →** để đánh lái. Điện thoại dùng bốn nút giữ dưới khung cảnh. Nhả phím để dừng; khi tới điểm dừng, nhả rồi nhấn lại để sang chặng kế.
 - Bấm **Q** hoặc **Quay đầu** giữa chặng, rồi giữ **W / ↑** để đi về hướng vừa quay. Khi thấy nút **Nhặt**, bấm nút đó hoặc phím **E** để lấy vật phẩm bên cạnh. Đi sát vật phẩm cũng tự nhặt.
 - Kéo ngang để xoay camera, kéo dọc hoặc bấm nút ngước nhìn và nhìn xuống để ngắm cảnh. Bấm **Tự đi** để đi một chặng. Game dừng ở điểm đến hoặc khi no bụng, nước, thể lực hay máu xuống dưới 30%. Khi đang dừng giữa chặng, có thể dùng đồ trong túi.
+- Bấm **+ / −** trong khung 3D, lăn chuột trên cảnh hoặc chụm và mở hai ngón để zoom. Bấm **◎** để về góc nhìn mặc định.
 - Tuyến 3D giới hạn trong đường và lề, chưa phải thế giới mở. Né đá/gỗ bằng A/D, hoặc đi thẳng và chấp nhận va chạm. Lên dốc, bị thương, đói, khát và mệt đều ảnh hưởng tốc độ.
 - Khi đi bộ với bộ **Cam đường đèo**, nhân vật chính dùng rig GLB với các động tác dựng bằng Blender, ảnh phủ gương mặt và chất liệu trang phục. Three.js chạy nhịp bước theo quãng đường và chạy động tác xoay theo góc quay. Bản game đã kèm GLB. Để dựng lại rig, dùng Blender 4.3, ImageMagick, `npm ci` và `npm run build:hiker`.
 - Bạn đồng hành, người dân, khách du lịch và thú cưng có mô hình 3D trong cảnh chơi. Bạn đồng hành bám tim đường và đi thành hàng trên đường mòn. Ảnh dùng trong hồ sơ và làm chất liệu phủ lên bề mặt mô hình.

@@ -122,6 +122,30 @@ const nodes=new Map(),get=k=>{if(!nodes.has(k))nodes.set(k,new Element());return
 let now=0,frame,sceneFrame;const saves=new Map();
 Object.assign(c,{TripScene3D:{...c.TripScene3D,attach:()=>({reset(){},render(v){sceneFrame=v;}})},window:new Element(),localStorage:{getItem:k=>saves.get(k),setItem:(k,v)=>saves.set(k,v)},document:{getElementById:get,createElement:()=>new Element(),createTextNode:t=>t},performance:{now:()=>now},matchMedia:()=>({matches:false}),requestAnimationFrame:f=>frame=f,confirm:()=>true});
 vm.runInContext(code('map.js'),c);
+{
+ const canvas=get('canvas3d'),zoomIn=get('scene-zoom-in'),zoomOut=get('scene-zoom-out');
+ frame(now+=33);
+ assert.equal(sceneFrame.cameraZoom,1);
+ zoomIn.click();frame(now+=33);
+ assert(sceneFrame.cameraZoom>1);
+ canvas.event('wheel',{deltaY:-120,deltaMode:0});frame(now+=33);
+ assert(sceneFrame.cameraZoom>1.5);
+ get('orbit-reset').click();frame(now+=33);
+ assert.equal(sceneFrame.cameraZoom,1);
+ canvas.event('pointerdown',{pointerType:'touch',pointerId:1,clientX:100,clientY:100});
+ canvas.event('pointerdown',{pointerType:'touch',pointerId:2,clientX:150,clientY:100});
+ canvas.event('pointermove',{pointerType:'touch',pointerId:2,clientX:200,clientY:100});
+ canvas.event('pointerup',{pointerType:'touch',pointerId:2,clientX:200,clientY:100});
+ canvas.event('pointerup',{pointerType:'touch',pointerId:1,clientX:100,clientY:100});
+ frame(now+=33);
+ assert.equal(sceneFrame.cameraZoom,2);
+ zoomOut.click();frame(now+=33);
+ assert(sceneFrame.cameraZoom<2);
+ for(let i=0;i<16;i++)canvas.event('wheel',{deltaY:-120,deltaMode:0});
+ frame(now+=33);assert.equal(sceneFrame.cameraZoom,3.2);assert(zoomIn.disabled);
+ get('orbit-reset').click();frame(now+=33);
+ assert.equal(sceneFrame.cameraZoom,1);assert(!zoomIn.disabled);
+}
 const act=(re)=>{const b=get('actions').children.find(b=>re.test(b.textContent));assert(b,String(re));b.click();};
 const tick=n=>{for(let i=0;i<n;i++)frame(now+=16.67);};
 const select=i=>get('pins').children[i].click();

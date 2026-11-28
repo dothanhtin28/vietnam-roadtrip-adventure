@@ -27,6 +27,8 @@ $('wardrobe').open=s.at===0;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const scene=globalThis.TripScene3D?.attach($('canvas3d'))??null;
 let in3d=false,geographic=false,orbit=0,look=0,viewpoint=false,lastDraw=0,cameraDrag=null,aside=0,needRelease=false,blocked='',motion=false,steerPose=0,speedPose=0,activity=null;
+let sceneZoom=1;
+const sceneTouches=new Map(), minSceneZoom=.7,maxSceneZoom=3.2,zoomStep=1.24;
 let throttleRamp=0,lastThrottle=0,actualSpeed=0,speedKmh=0,jump=null,jumpRequested=false;
 let walkVelocity=0;
 let openHost=null,auto=false;
@@ -110,6 +112,7 @@ function locateOnGeoMap(stop=null){
 }
 function setView(on,geo=false,stop=null){
  clearDrive();needRelease=false;
+ cameraDrag=null;sceneTouches.clear();
  if(!on)clothingPreview=false;
  geographic=geo;
  in3d=Boolean(on&&scene);if(on&&!scene)say('Thiết bị không mở được góc nhìn 3D. Bản đồ vẫn dùng được.');
@@ -164,15 +167,22 @@ fullscreen.onclick=async()=>{
 };
 const rotate=n=>{orbit=Math.atan2(Math.sin(orbit+n),Math.cos(orbit+n));};
 const tilt=n=>{look=Math.max(-1.43,Math.min(1.03,look+n));};
+function setSceneZoom(value){
+ sceneZoom=Math.max(minSceneZoom,Math.min(maxSceneZoom,value));
+ $('scene-zoom-in').disabled=sceneZoom>=maxSceneZoom;
+ $('scene-zoom-out').disabled=sceneZoom<=minSceneZoom;
+}
+$('scene-zoom-in').onclick=()=>setSceneZoom(sceneZoom*zoomStep);
+$('scene-zoom-out').onclick=()=>setSceneZoom(sceneZoom/zoomStep);
 $('preview-clothing').onclick=()=>{
  if(travel||cast)return;
  if(!in3d)setView(true);
  clothingPreview=!clothingPreview;
- orbit=clothingPreview?Math.PI:0;look=0;viewpoint=false;
+ orbit=clothingPreview?Math.PI:0;look=0;viewpoint=false;setSceneZoom(1);
  renderWardrobe(selected===s.at);
 };
 $('orbit-left').onclick=()=>rotate(-.43);$('orbit-right').onclick=()=>rotate(.43);$('orbit-reset').onclick=()=>{
- orbit=0;look=0;viewpoint=false;
+ orbit=0;look=0;viewpoint=false;setSceneZoom(1);
  if(clothingPreview){clothingPreview=false;renderWardrobe(selected===s.at);}
 };
 $('look-up').onclick=()=>tilt(.20);$('look-down').onclick=()=>tilt(-.20);
@@ -221,8 +231,34 @@ function guestAt(e){
  const bounds=canvas.getBoundingClientRect();
  return scene?.hitGuest?.((e.clientX-bounds.left)/bounds.width,(e.clientY-bounds.top)/bounds.height);
 }
-canvas.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&e.button!==0)return;cameraDrag={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};canvas.setPointerCapture(e.pointerId);});
+const pinchSpan=()=>{
+ const [a,b]=sceneTouches.values();
+ return b?Math.hypot(b.x-a.x,b.y-a.y):0;
+};
+canvas.addEventListener('wheel',e=>{
+ if(!in3d)return;
+ e.preventDefault();
+ const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?canvas.clientHeight:1);
+ setSceneZoom(sceneZoom*Math.exp(-Math.max(-160,Math.min(160,delta))*.0024));
+},{passive:false});
+canvas.addEventListener('pointerdown',e=>{
+ if(e.pointerType==='mouse'&&e.button!==0)return;
+ if(e.pointerType==='touch'){
+  if(sceneTouches.size>=2)return;
+  sceneTouches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ }
+ cameraDrag=sceneTouches.size===2?null:{id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};
+ canvas.setPointerCapture(e.pointerId);
+});
 canvas.addEventListener('pointermove',e=>{
+ if(sceneTouches.has(e.pointerId)){
+  const before=pinchSpan();
+  sceneTouches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(sceneTouches.size===2){
+   if(before>=6)setSceneZoom(sceneZoom*pinchSpan()/before);
+   return;
+  }
+ }
  if(cameraDrag?.id!==e.pointerId){canvas.classList.toggle('over-guest',Boolean(guestAt(e)));return;}
  if(!cameraDrag.moved&&Math.hypot(cameraDrag.x-e.clientX,cameraDrag.y-e.clientY)<6)return;
  cameraDrag.moved=true;
@@ -230,12 +266,16 @@ canvas.addEventListener('pointermove',e=>{
  cameraDrag.x=e.clientX;cameraDrag.y=e.clientY;
 });
 canvas.addEventListener('pointerup',e=>{
+ sceneTouches.delete(e.pointerId);
  if(cameraDrag?.id!==e.pointerId)return;
  const tap=!cameraDrag.moved&&Math.hypot(cameraDrag.x-e.clientX,cameraDrag.y-e.clientY)<6;
  cameraDrag=null;
  if(tap){const hit=guestAt(e);if(hit)openGuest(hit);}
 });
-['pointercancel','lostpointercapture'].forEach(k=>canvas.addEventListener(k,e=>{if(cameraDrag?.id===e.pointerId)cameraDrag=null;}));
+['pointercancel','lostpointercapture'].forEach(k=>canvas.addEventListener(k,e=>{
+ sceneTouches.delete(e.pointerId);
+ if(cameraDrag?.id===e.pointerId)cameraDrag=null;
+}));
 let lastStats=NaN;
 function meters(v){['food','water','energy','health','clean'].forEach(k=>{$(k).value=v[k];$(k).title=Math.round(v[k])+'/100';});}
 function animate(kind,seconds,guest=null){const at=performance.now();activity={kind,at,until:at+seconds*1000,guest};}
@@ -272,7 +312,7 @@ function drawScene(ms){
  const dot=$('mini-marker');dot.setAttribute('cx',p.x);dot.setAttribute('cy',p.z);
  const clock=gameClock(),minute=Math.floor(clock);
  if(minute!==travelerMinute){travelerMinute=minute;roadGuests=S.travelAt(minute);}
- scene.render({route,d,mode:activeMode(),moving:motion,clothing:s.wardrobe.active,clothingPreview,socialGuests:socialScene,roadGuests,talkGuest:roadTalk,shoreVisitors,detained:Boolean(s.social.detained),bathSite:t?null:places[s.at].bath,cafeSite:!t&&s.at===0,offset:aside,speed:speedPose,actualSpeed,viewDirection:t?.facing,jump:jump?.phase??null,steer:steerPose,seconds:ms/1000,orbit,look,viewpoint,camping:s.campAt===s.at,pickup:t?.pickup,reduced,clock,weather:E.weather(clock),
+ scene.render({route,d,mode:activeMode(),moving:motion,clothing:s.wardrobe.active,clothingPreview,socialGuests:socialScene,roadGuests,talkGuest:roadTalk,shoreVisitors,detained:Boolean(s.social.detained),bathSite:t?null:places[s.at].bath,cafeSite:!t&&s.at===0,offset:aside,speed:speedPose,actualSpeed,viewDirection:t?.facing,jump:jump?.phase??null,steer:steerPose,seconds:ms/1000,orbit,look,viewpoint,cameraZoom:sceneZoom,camping:s.campAt===s.at,pickup:t?.pickup,reduced,clock,weather:E.weather(clock),
   action:cast?'fish':activity&&ms<activity.until?activity.kind:'',actionTime:cast?(ms-cast.start)/1000:activity?(ms-activity.at)/1000:0,actionDuration:activity?(activity.until-activity.at)/1000:0,romanceGuest:ms<(activity?.until??0)?activity.guest:null,hazard:t?.plan.hazards[t.nextHazard],damage:ms<hit,pets:Object.keys(s.pets).filter(k=>s.pets[k]===2),companion:s.companion});
  renderNearbyGuests();
 }
@@ -939,7 +979,7 @@ function loop(ms){
  drawScene(ms);
  requestAnimationFrame(loop);
 }
-$('reset').onclick=()=>{if(confirm('Bắt đầu lại và xóa tiến độ bản đồ?')){s=newState();$('wardrobe').open=true;selected=0;travel=null;cast=null;activity=null;openHost=null;socialGuest=null;socialResponse='';idleRoute=previewRoute();orbit=0;look=0;viewpoint=false;clothingPreview=false;aside=0;clearDrive();needRelease=false;save();overview();say('Chuyến mới bắt đầu tại Hà Giang.');render();}};
+$('reset').onclick=()=>{if(confirm('Bắt đầu lại và xóa tiến độ bản đồ?')){s=newState();$('wardrobe').open=true;selected=0;travel=null;cast=null;activity=null;openHost=null;socialGuest=null;socialResponse='';idleRoute=previewRoute();orbit=0;look=0;viewpoint=false;clothingPreview=false;setSceneZoom(1);aside=0;clearDrive();needRelease=false;save();overview();say('Chuyến mới bắt đầu tại Hà Giang.');render();}};
 if(s.at!==0&&!E.encounter(s)){E.meet(s);save();}
 buildTerrain();overview();initialized=true;setView(Boolean(scene));render();requestAnimationFrame(loop);
 })();
