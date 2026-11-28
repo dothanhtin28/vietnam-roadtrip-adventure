@@ -8,13 +8,15 @@ globalThis.WindHiker=(()=>{
  const unit=a=>times(a,1/(Math.hypot(...a)||1)), dot=(a,b)=>a.reduce((r,v,i)=>r+v*b[i],0);
  const between=(a,b,t)=>a.map((v,i)=>mix(v,b[i],t));
  const sun=unit([-.65,.83,-.48]);
+ const worldScale=Object.freeze({hero:.705,fern:.681,indigo:.713,plum:.689,azure:.688,gold:.674,anMay:.69,woman:.676,elder:.662,child:.49});
+ const heroHeadScale=1;
  const fabric={jacket:[103,120,63],light:[140,151,83],cuff:[63,73,51],pants:[115,92,68],pantsEdge:[84,79,66],shoe:[99,71,48],sole:[44,46,44],skin:[231,169,127],shade:[188,112,83],hair:[48,35,28],green:[103,110,63],greenDark:[63,79,48],strap:[98,75,58],trim:[212,174,107],metal:[163,169,148],bottle:[103,150,151],scarf:[76,102,81],white:[248,231,200]};
  const outfits={
-  fern:{jacket:[105,131,75],light:[151,171,100],green:[169,110,70],greenDark:[110,75,57]},
-  indigo:{jacket:[65,100,150],light:[109,144,183],green:[151,120,68],greenDark:[104,82,54]},
-  plum:{jacket:[143,85,120],light:[181,124,154],green:[107,128,79],greenDark:[75,93,60]},
-  azure:{jacket:[63,104,143],light:[102,146,179],green:[127,77,75],greenDark:[81,55,55]},
-  gold:{jacket:[151,127,60],light:[185,159,99],green:[86,104,83],greenDark:[55,74,60]},
+  fern:{jacket:[97,116,66],light:[132,147,90],pants:[145,128,98],green:[94,104,68],greenDark:[64,76,50]},
+  indigo:{jacket:[65,100,150],light:[109,144,183],pants:[92,97,98],green:[151,120,68],greenDark:[104,82,54]},
+  plum:{jacket:[143,85,120],light:[181,124,154],pants:[78,76,77],green:[107,128,79],greenDark:[75,93,60]},
+  azure:{jacket:[77,133,170],light:[102,146,179],pants:[60,68,83],green:[127,77,75],greenDark:[81,55,55]},
+  gold:{jacket:[174,132,49],light:[195,156,79],pants:[114,87,67],green:[86,104,83],greenDark:[55,74,60]},
   woman:{jacket:[138,67,78],light:[188,116,122],pants:[61,79,90],cuff:[110,59,72],scarf:[170,124,76]},
   anMay:{jacket:[222,208,181],light:[243,226,199],pants:[113,64,70],pantsEdge:[89,53,58],cuff:[190,171,148],scarf:[98,38,52],shoe:[83,54,42],hair:[51,36,31]},
   elder:{jacket:[77,100,107],light:[107,128,130],pants:[75,76,70],hair:[171,169,157],scarf:[129,125,109]},
@@ -58,19 +60,21 @@ globalThis.WindHiker=(()=>{
   const seated={...pose,crouch,legs,feet:pose.feet.map(pitch=>pitch*(1-seat)),lean:pose.lean*(1-seat)+.075*seat,
    lookUp:-.10*sip,poles:false,cafeReach:reach};
   if(cup){
-   const lips=headPoint(guest?[0,2.078,.205]:[0,2.066,.190],seated,'walk',guest?1:1.12);
+   const lips=headPoint(guest?[0,2.078,.205]:[0,2.066,.190],seated,'walk',guest?1:heroHeadScale);
    seated.cafeHand=between(plus(cup,[.092,-.012,-.016]),plus(lips,[.092,-.077,.097]),rise);
   }
   return seated;
  }
- function draw(face,world,pose,mode,hurt=false,outfit,{clothing='trail',materials=false,closeup=false,portrait=false}={}){
+ function draw(face,world,pose,mode,hurt=false,outfit,{clothing='trail',materials=false,closeup=false,portrait=false,portraitKind,compact=false,tones,harvesting=false}={}){
   const local=['woman','elder','child'].includes(outfit),hero=!outfit,an=outfit==='anMay',feminine=an||['woman','fern','plum','azure','gold'].includes(outfit);
-  const faceMesh=portrait?(an?globalThis.TripAnMay:hero?globalThis.TripHeroFace:null):null;
-  const faceMaterial=an?'anFace':'heroFace';
-  const F={...fabric,...outfits[outfit],...(hero?TripData.clothing[clothing]?.colors:null)};
+  const simplified=local||compact;
+  const standardFace=hero||Boolean(portraitKind);
+  const faceMesh=portrait?(an?globalThis.TripAnMay:standardFace?globalThis.TripHeroFace:null):null;
+  const faceMaterial=portraitKind??(an?'anFace':'heroFace');
+  const F={...fabric,...outfits[outfit],...(hero?TripData.clothing[clothing]?.colors:null),...tones};
   const jacket=hurt?[174,78,60]:F.jacket;
   let joint='Spine';
-  const textures=(hero||an)&&materials?new Map([
+  const textures=materials?new Map([
    [jacket,'shell'],[F.cuff,'shell'],[F.light,'shell'],[F.scarf,'shell'],
    [F.pants,'canvas'],[F.pantsEdge,'canvas'],[F.shoe,'leather'],[F.greenDark,'cordura'],[F.green,'cordura']
   ]):null;
@@ -89,7 +93,7 @@ globalThis.WindHiker=(()=>{
   // Rounded ring loft, used for cloth, leather and facial planes. The shared
   // normals are averaged around each ring instead of shading boxes.
   function loft(rows,c,n=10,bend=null,ao=1){
-   if(local)n=Math.min(n,6);
+   if(simplified)n=Math.min(n,6);
    else if(hero&&n>=10)n=14;
    const ring=rings[n];
    const q=rows.map(([cx,y,cz,rx,rz])=>ring.map(([x,z])=>{
@@ -105,10 +109,10 @@ globalThis.WindHiker=(()=>{
    const [x,y,z]=p;loft([[x,y-ry,z,rx*.33,rz*.34],[x,y-ry*.61,z,rx*.81,rz*.80],[x,y,z,rx,rz],[x,y+ry*.62,z,rx*.84,rz*.81],[x,y+ry,z,rx*.31,rz*.34]],c,n,bend,ao);
   }
   function limb(a,b,r1,r2,c,n=8){
-   if(local)n=Math.min(n,6);
+   if(simplified)n=Math.min(n,6);
    else if(hero&&closeup&&n>=8)n=11;
    const axis=unit(sub(b,a)),u=unit(cross(axis,Math.abs(axis[1])>.90?[0,0,1]:[0,1,0])),v=cross(axis,u);
-   const profile=local?[[0,r1*.83],[.45,mix(r1,r2,.34)],[1,r2*.85]]
+   const profile=simplified?[[0,r1*.83],[.45,mix(r1,r2,.34)],[1,r2*.85]]
     :[[0,r1*.72],[.13,r1],[.67,mix(r1,r2,.58)],[.90,r2],[1,r2*.76]];
    const row=profile.map(([t,r])=>rings[n].map(([x,y])=>plus(between(a,b,t),plus(times(u,x*r),times(v,y*r)))));
    for(let k=1;k<row.length;k++)for(let i=0;i<n;i++){
@@ -154,14 +158,14 @@ globalThis.WindHiker=(()=>{
   blob([0,1.79,-.145],.235,.135,.106,F.light,10,upper,.9);
   limb(upper([0,1.92,.025]),upper([0,2.045,.033]),.099,.112,F.skin,8);
   joint='Head';
-  const headScale=hero?1.12:outfit==='child'?1.13:1;
+  const headScale=hero?heroHeadScale:outfit==='child'?1.13:1;
   const head=p=>headPoint(p,pose,mode,headScale);
   if(faceMesh){
-   const skull=hero?[[0,1.98,.026,.054,.077],[0,2.04,-.012,.108,.093],[0,2.12,-.035,.144,.117],[0,2.22,-.044,.157,.130],[0,2.32,-.050,.129,.104]]:
+   const skull=standardFace?[[0,1.98,.026,.054,.077],[0,2.04,-.012,.108,.093],[0,2.12,-.035,.144,.117],[0,2.22,-.044,.157,.130],[0,2.32,-.050,.129,.104]]:
     [[0,1.992,.015,.045,.065],[0,2.04,-.018,.087,.082],[0,2.11,-.048,.129,.109],[0,2.21,-.066,.145,.108],[0,2.31,-.070,.115,.101]];
    loft(skull,F.skin,12,head);
    for(const triangle of faceMesh.triangles){
-    face(triangle.map(vertex=>world(head(vertex.pos))),hero?[229,165,123]:[192,141,115],1,0,{kind:faceMaterial,uv:triangle.map(vertex=>vertex.uv)},joint);
+    face(triangle.map(vertex=>world(head(vertex.pos))),F.skin,1,0,{kind:faceMaterial,uv:triangle.map(vertex=>vertex.uv)},joint);
    }
   }else loft([[0,1.98,.041,.064,.068],[0,2.01,.057,.122,.126],[0,2.08,.052,.171,.167],[0,2.18,.040,.193,.179],[0,2.29,.025,.173,.164],[0,2.37,.018,.101,.105]],F.skin,12,head);
   for(const side of [-1,1]){
@@ -171,13 +175,16 @@ globalThis.WindHiker=(()=>{
     const hoop=Array.from({length:9},(_,i)=>head([side*.174,2.087+Math.sin(i*TAU/9)*.027,.033+Math.cos(i*TAU/9)*.019]));
     for(const [i,p] of hoop.entries())limb(p,hoop[(i+1)%hoop.length],.004,.004,[186,148,79],5);
    }else{
-    const fitted=hero&&Boolean(faceMesh),x=side*(fitted ? .161 : .185);
+    const fitted=standardFace&&Boolean(faceMesh),x=side*(fitted ? .161 : .185);
     blob([x,2.142,.025],fitted ? .033 : .047,.055,.034,F.skin,8,head);
     blob([x*1.13,2.142,.035],.010,.032,.019,F.shade,6,head,.92);
    }
   }
   // Side-swept, angular-soft black hair. The rear fall and fringe are distinct.
-  if(an){
+  if(harvesting){
+   loft([[0,2.33,.026,.322,.311],[0,2.35,.026,.309,.299],[0,2.46,.026,.155,.153],[0,2.56,.026,.028,.029]],
+    [185,153,94],12,head);
+  }else if(an){
    loft([[0,2.092,-.091,.113,.071],[0,2.16,-.082,.152,.095],[0,2.25,-.064,.167,.129],
     [-.008,2.343,-.026,.157,.143],[-.018,2.394,-.034,.099,.105]],F.hair,12,head);
    limb(head([-.032,2.352,.121]),head([-.13,2.288,.089]),.052,.048,[65,45,36],10);
@@ -189,7 +196,7 @@ globalThis.WindHiker=(()=>{
    blob([-.078,2.374,.114],.057,.016,.033,[68,64,60],10,head);
    blob([.053,2.377,.124],.052,.016,.032,[65,61,58],10,head);
    limb(head([-.024,2.373,.131]),head([.008,2.375,.132]),.005,.005,[142,112,88],6);
-  }else if(hero&&faceMesh){
+  }else if(standardFace&&faceMesh){
    loft([[0,2.105,-.083,.120,.081],[0,2.175,-.069,.150,.102],[0,2.242,-.05,.164,.127],[0,2.316,-.026,.171,.143],
     [.006,2.386,-.015,.124,.121],[.035,2.421,-.017,.064,.090]],[55,38,29],14,head);
    blob([-.098,2.35,.096],.116,.036,.092,[65,43,31],10,head);
@@ -231,10 +238,19 @@ globalThis.WindHiker=(()=>{
    const roots=[[-.095,2.29,-.206],[-.139,2.133,-.248],[-.161,2.02,-.185],[-.119,1.913,-.155],[-.170,1.81,-.122]].map(head);
    for(let i=0;i<roots.length-1;i++)limb(roots[i],roots[i+1],.088-i*.016,.074-i*.017,F.hair,10);
    limb(head([-.156,2.145,-.223]),head([-.194,1.951,-.14]),.041,.022,[64,44,36],8);
-  }else if(feminine){
+  }else if((outfit==='gold'||outfit==='plum')&&!harvesting){
+   const length=outfit==='gold'?2.08:1.95;
+   for(const side of [-1,1]){
+    limb(head([side*.14,2.30,-.056]),head([side*.17,length,-.065]),.085,.059,F.hair,9);
+   }
+   blob([0,2.16,-.143],.167,.107,.082,F.hair,10,head);
+  }else if(feminine&&!harvesting){
    blob([0,2.18,-.157],.123,.109,.076,F.hair,10,head);
    limb(head([0,2.18,-.195]),upper([.09,1.83,-.255]),.071,.041,F.hair,8);
-   blob([.01,2.15,-.22],.045,.021,.042,[183,94,73],8,head);
+   if(outfit==='azure'){
+    for(let i=0;i<5;i++)blob([.09+(i%2?.028:-.005),1.85-i*.038,-.255],.048-i*.006,.043,.050, F.hair,7,upper);
+   }
+   blob([.01,2.15,-.22],.045,.021,.042,F.cuff,8,head);
   }
   if(!faceMesh){
   for(const sign of [-1,1]){
@@ -254,7 +270,7 @@ globalThis.WindHiker=(()=>{
   // Moss-green rucksack with a rounded sleeping roll, shoulder straps, a
   // closure flap, woven detail, buckles and a bottle in one side pocket.
   joint='Pack';
-  if(!local&&!an&&pose.washing<.25){
+  if(!local&&!an&&!harvesting&&pose.washing<.25){
   const pack=p=>upper([p[0]+pose.pack*(p[1]-1.1)*.08,p[1]+pose.pack*.013,p[2]+pose.pack*.032]);
   loft([[0,1.07,-.251,.153,.092],[0,1.13,-.303,.233,.153],[0,1.37,-.324,.267,.175],[0,1.62,-.322,.259,.164],[0,1.77,-.294,.221,.131],[0,1.83,-.258,.151,.084]],F.greenDark,12,pack);
   loft([[0,1.24,-.426,.123,.057],[0,1.30,-.447,.203,.088],[0,1.47,-.448,.207,.077],[0,1.55,-.420,.170,.053]],F.green,10,pack);
@@ -320,7 +336,7 @@ globalThis.WindHiker=(()=>{
    loft([[x,y-.12,z+.055,.085,.168],[x,y-.105,z+.075,.116,.202],[x,y-.057,z+.075,.118,.205],[x,y-.038,z+.07,.09,.181]],F.sole,9,rotateBoot);
    loft([[x,y-.053,z+.077,.108,.189],[x,y-.012,z+.086,.112,.188],[x,y+.056,z+.049,.103,.153],[x,y+.128,z+.015,.091,.097],[x,y+(hero?.204:.159),z,.078,.083]],F.shoe,9,rotateBoot);
    if(hero)loft([[x,y+.174,z,.080,.085],[x,y+.215,z,.076,.081]],F.sole,9,rotateBoot);
-   if(!local)for(let l=0;l<(hero?4:3);l++)limb(rotateBoot([x-.06,y+.049+l*.023,z+.128-l*.017]),rotateBoot([x+.06,y+.058+l*.023,z+.119-l*.017]),.010,.011,F.trim,6);
+   if(!simplified)for(let l=0;l<(hero?4:3);l++)limb(rotateBoot([x-.06,y+.049+l*.023,z+.128-l*.017]),rotateBoot([x+.06,y+.058+l*.023,z+.119-l*.017]),.010,.011,F.trim,6);
   }
   const arms=armPoints(pose,mode);
   arms.forEach(([shoulder,elbow,hand],i)=>{
@@ -520,5 +536,5 @@ globalThis.WindHiker=(()=>{
    previousFeet=null;settle=null;wasWalking=false;lastJump=null;landing=1;pivot=0;pivotPhase=0;
   }};
  }
- return {create,draw,armPoints,atTable};
+ return {create,draw,armPoints,atTable,worldScale};
 })();

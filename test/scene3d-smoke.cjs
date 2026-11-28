@@ -52,8 +52,9 @@ for(let i=0;i<145;i++){
  turning=next;
 }
 assert(gap(turning.ground,E.sample(homeward,14+3.15))<.001);
-for(const id of Object.keys(c.TripData.companions))for(const view of ['front','back']){
- assert(fs.existsSync(path.join(root,'assets','companion-'+id+'-'+view+'.webp')));
+for(const id of Object.keys(c.TripData.companions)){
+ assert(fs.existsSync(path.join(root,'assets','companion-'+id+'-front.webp')));
+ assert(fs.existsSync(path.join(root,'assets','companion-'+id+'-face.webp')));
 }
 for(const [id,person] of Object.entries(c.TripSocial.creators)){
  assert(fs.existsSync(path.join(root,'assets','creator-'+(person.asset??id)+'.webp')));
@@ -91,6 +92,45 @@ for(const [stage,time] of [['approach',1],['enter',3],['asleep',4.6],['exit',6.8
 }
 scene.render({route:E.profile(0,1),d:20,mode:'cart',moving:true,actualSpeed:3,seconds:3});
 const Rig=c.WindHiker, rig=Rig.create();
+function meshHeight(outfit){
+ const scale=Rig.worldScale[outfit??'hero'];
+ const levels=[];
+ Rig.draw(points=>levels.push(...points.map(([,y])=>y)),point=>point,Rig.create().pose({dt:0}),'walk',false,outfit,{portrait:true});
+ return (Math.max(...levels)-Math.min(...levels))*scale;
+}
+assert(meshHeight()>=1.73&&meshHeight()<=1.83);
+assert(meshHeight('fern')>=1.62&&meshHeight('fern')<=1.72);
+assert(meshHeight()-meshHeight('fern')<.19,'Player and adult companion must use the same world unit scale');
+assert(meshHeight('child')<meshHeight('fern')*.80);
+let linhPortrait=0;
+Rig.draw((points,_color,_light,_bias,material)=>{
+ if(material?.kind!=='linhFace')return;
+ assert.equal(points.length,3);
+ assert.equal(material.uv.length,3);
+ assert(new Set(points.map(point=>point[2].toFixed(4))).size>1,'The photo must follow the curved mesh surface');
+ linhPortrait++;
+},point=>point,Rig.create().pose({dt:0}),'walk',false,'fern',{portrait:true,portraitKind:'linhFace'});
+assert.equal(linhPortrait,c.TripHeroFace.triangles.length);
+let followerFaces=0,farmerFaces=0,guestFaces=0;
+const draw=Rig.draw;
+Rig.draw=(face,world,pose,mode,hurt,outfit,opts)=>draw((...args)=>{
+ if(outfit==='fern')followerFaces++;
+ if(opts?.harvesting)farmerFaces++;
+ if(outfit==='anMay')guestFaces++;
+ face(...args);
+},world,pose,mode,hurt,outfit,opts);
+try{
+ const meshScene=S.attach(canvas);
+ meshScene.render({route:homeward,d:15,companion:'linh',seconds:1});
+ meshScene.reset();
+ meshScene.render({route:E.profile(0,1),d:0,socialGuests:['an'],cafeSite:true,orbit:-.76,seconds:1.033});
+ meshScene.reset();
+ meshScene.render({route:E.profile(0,1),d:22,orbit:.18,seconds:1.066});
+ assert(followerFaces>200,'The companion must draw polygons in world space');
+ assert(farmerFaces>100&&guestFaces>150,'Expected meshes for farmer and guest, got '+farmerFaces+' and '+guestFaces);
+}finally{
+ Rig.draw=draw;
+}
 const portrait=c.TripAnMay,photoTriangles=[];
 assert(fs.existsSync(path.join(root,'assets','an-may-face.webp')));
 const facePose=Rig.create().pose({dt:0});
@@ -123,7 +163,7 @@ for(const [index,[role,pickup]] of [['player',7.35],['guest',7.78]].entries()){
  const neutral=Rig.create().pose({dt:0}),seated=Rig.atTable(neutral,{...shot,seatTop:cafe.seatTop,cup:local});
  const palm=Rig.armPoints(seated)[1][2];
  assert(shot.held&&shot.seat>.99);
- assert(seated.legs[0][0][1]<neutral.legs[0][0][1]-.4);
+ assert(Math.abs((seated.legs[0][0][1]-.12)*shot.scale-cafe.seatTop)<.005);
  assert(Math.abs(seated.legs[1][2][2]*shot.scale-shot.slide-neutral.legs[1][2][2]*shot.scale)<.005);
  assert(Math.hypot(palm[0]-.092-local[0],palm[1]+.012-local[1],palm[2]+.016-local[2])<.025,'The cup should stay at the same position on pickup');
  assert(!cafe.sample(11)[role].held);

@@ -14,7 +14,10 @@ function terrainNoise(x,z){
  const a=Math.floor(x),b=Math.floor(z),u=smooth(x-a),v=smooth(z-b),seed=a*193+b*719;
  return mix(mix(rand(seed),rand(seed+193),u),mix(rand(seed+719),rand(seed+912),u),v)*2-1;
 }
-const walkKnees={an:[.87,.52],bao:[.67,.50],'basket-maker':[.67,.59],duy:[.65,.54],'field-hand':[.63,.51],khoi:[.68,.59],linhnghe:[.74,.58],nhi:[.73,.54],quynh:[.66,.50],'tea-grower':[.68,.49],thao:[.64,.54],weaver:[.71,.49],yenchi:[.87,.48]};
+const humanScale=WindHiker.worldScale;
+const guestOutfits={an:'anMay',bao:'indigo',duy:'indigo',khoi:'indigo','camera-hiker':'indigo',thao:'plum',
+ quynh:'azure',linhnghe:'fern',yenchi:'gold',nhi:'gold','teal-hiker':'azure',
+ 'basket-maker':'elder','field-hand':'indigo','tea-grower':'woman',weaver:'woman'};
 function stepGuest(distance,target,pace,dt){
  const gap=target-distance,maxStep=pace*dt;
  return distance+cap(gap,-maxStep,maxStep);
@@ -41,13 +44,16 @@ function nearest(x,z){
  return {dist:Math.sqrt(best),height,distance};
 }
 const routeOrigins=new WeakMap();
-function companionTrail(route,d,viewDirection,previous,dt,playerOffset=0){
+function routeOrigin(route){
  if(!routeOrigins.has(route)){
   const start=route[0],end=route.at(-1);
   const origin=nearest(start.x,start.z).distance,destination=nearest(end.x,end.z).distance;
   routeOrigins.set(route,{origin,sign:Math.sign(destination-origin)||1});
  }
- const {origin,sign}=routeOrigins.get(route),end=full.at(-1).d;
+ return routeOrigins.get(route);
+}
+function companionTrail(route,d,viewDirection,previous,dt,playerOffset=0){
+ const {origin,sign}=routeOrigin(route),end=full.at(-1).d;
  const player=cap(origin+sign*d,0,end),facing=sign*viewDirection,gap=3.15;
  const behind=player-facing*gap;
  // At a terminal the companion waits a few steps inside the connected road.
@@ -212,7 +218,7 @@ const residents=[
 ].map(([stop,d,offset,outfit])=>{
  const route=E.profile(stop,stop+1),p=E.sample(route,d),q=E.sample(route,d+2);
  const angle=Math.atan2(q.x-p.x,q.z-p.z),x=p.x+Math.cos(angle)*offset,z=p.z-Math.sin(angle)*offset;
- const size=outfit==='child'?.58:outfit==='elder'?.86:.94;
+ const size=humanScale[outfit];
  return {x,z,angle,size,outfit,phase:d*.79,rig:WindHiker.create(d%5)};
 });
 const farms=[
@@ -257,19 +263,14 @@ function attach(canvas){
   if(typeof Image==='undefined')return null;
   const bitmap=new Image();bitmap.src=src;return bitmap;
  };
- const panorama=image('assets/ha-giang-panorama.webp'),terraces=image('assets/rice-terraces.webp'),tree=image('assets/cypress.webp'),gorge=image('assets/nho-que-gorge.webp'),farmer=image('assets/field-worker.webp');
+ const panorama=image('assets/ha-giang-panorama.webp'),terraces=image('assets/rice-terraces.webp'),tree=image('assets/cypress.webp'),gorge=image('assets/nho-que-gorge.webp');
  const house=image('assets/village-house.webp');
- const creatorAssets=Object.entries(globalThis.TripSocial?.creators??{}).map(([id,creator])=>creator.asset??id);
  const guestSeeds=new Map(Object.keys(globalThis.TripSocial?.creators??{}).map(id=>[id,Array.from(id).reduce((seed,char)=>(seed*31+char.charCodeAt(0))%65521,0)]));
- const creatorImages=Object.fromEntries([...new Set(creatorAssets)].map(id=>[id,image('assets/creator-'+id+'.webp')]));
- const companionImages=Object.fromEntries(Object.keys(D.companions).map(id=>[id,{
-  front:image('assets/companion-'+id+'-front.webp'),back:image('assets/companion-'+id+'-back.webp')
- }]));
- const localImages=Object.fromEntries(['woman','elder','child'].map(kind=>[kind,image('assets/resident-'+kind+'.webp')]));
- const petImages={dog:image('assets/pet-dog.webp'),cat:image('assets/pet-cat.webp')};
+ const farmRigs=farms.map((_,i)=>WindHiker.create(i));
  const grass=image('assets/ground-grass.webp'),dirt=image('assets/ground-trail.webp'),limestone=image('assets/karst-limestone.webp'),cliffShrub=image('assets/karst-shrub.webp');
  const heroImages=Object.fromEntries(['shell','canvas','leather','cordura'].map(kind=>[kind,image('assets/hiker-'+kind+'.webp')]));
  const portraitImages={anFace:image('assets/an-may-face.webp'),heroFace:image('assets/hero-face.jpg')};
+ for(const id of Object.keys(D.companions))portraitImages[id+'Face']=image('assets/companion-'+id+'-face.webp');
  const heroPatterns={},portraitPatterns={},portraitLayers={};
  let grassPattern,dirtPattern,stonePattern;
  const render=({route,d,mode='walk',moving=false,seconds=0,orbit=0,look=0,viewpoint=false,camping=false,pickup=null,hazard=null,damage=false,pets=[],companion,clothing='trail',clothingPreview=false,socialGuests=null,roadGuests=[],shoreVisitors=[],romanceGuest=null,talkGuest=null,detained=false,bathSite=null,cafeSite=false,offset=0,speed=0,actualSpeed=0,viewDirection=actualSpeed<0?-1:1,jump=null,action='',actionTime=0,actionDuration=8,steer=0,reduced=false,clock=450,weather=E.weather(clock)})=>{
@@ -362,9 +363,9 @@ function attach(canvas){
    actorYaw+=turnDelta;
   }
   const heading=actorYaw,fx=Math.sin(angle),fz=Math.cos(angle),rx=fz,rz=-fx;
-  const follow=mix(clothingPreview?4.9:viewpoint?-27:mode==='cart'?13:mode==='car'?10.1:mode==='walk'?8.65:8.6,6.25-portrait*1.14,framing);
+  const follow=mix(clothingPreview?3.65:viewpoint?-27:mode==='cart'?13:mode==='car'?10.1:mode==='walk'?7.65:8.6,6.25-portrait*1.14,framing);
   const focus=cafeScene?cafePoint(cafe.table.x-portrait*.41,cafe.table.z-.42):pos;
-  const want={x:mix(pos.x,focus.x,framing)-fx*follow+rx*.29,h:mix(pos.h,terraceY,framing)+mix(clothingPreview?2.32:viewpoint?11:mode==='cart'?4.25:mode==='car'?3.65:3.28,3.06,framing),z:mix(pos.z,focus.z,framing)-fz*follow+rz*.29};
+  const want={x:mix(pos.x,focus.x,framing)-fx*follow+rx*.29,h:mix(pos.h,terraceY,framing)+mix(clothingPreview?1.62:viewpoint?11:mode==='cart'?4.25:mode==='car'?3.65:2.68,3.06,framing),z:mix(pos.z,focus.z,framing)-fz*follow+rz*.29};
   if(sleep){
    const campFocus=(sleep.stage==='approach'||sleep.stage==='return')?.68:.86;
    want.x=mix(pos.x,site.door.x,campFocus)-fx*7.4;
@@ -376,7 +377,7 @@ function attach(canvas){
   else{const a=1-Math.exp(-dt*12);camera={x:mix(camera.x,want.x,a),h:mix(camera.h,want.h,a*.82),z:mix(camera.z,want.z,a)};}
   zoom=mix(zoom,reduced?1:1-cap(Math.abs(actualSpeed)/100,0,.5)*.14,1-Math.exp(-dt*3));
   wheelAngle+=actualSpeed*dt/.42;
-  const lookTarget=sleep?-.14:mix(look,-.126,framing);
+  const lookTarget=sleep?-.14:mix(look+(clothingPreview?-.10:0),-.182,framing);
   cameraLook=cameraLook===null?lookTarget:mix(cameraLook,lookTarget,1-Math.exp(-dt*9));
   const cam=camera,pitch=.08-cameraLook,cp=Math.cos(pitch),sp=Math.sin(pitch),focal=Math.min(W*.91,H*1.07)*zoom,horizon=H*.43;
   const skyShift=cameraLook*focal*.94;
@@ -495,7 +496,7 @@ function attach(canvas){
   }
   function heroFace(points,color,light,_bias,material){
    const portrait=portraitPatterns[material?.kind];
-   face(points,color,light,sleep?-.12:-1.8,portrait??heroPatterns[material?.kind],material,1,!portrait);
+   face(points,color,light,-.12,portrait??heroPatterns[material?.kind],material,1,!portrait);
   }
   let actorRenderer='canvas';
   function projectHiker(scale,grade,footing){
@@ -510,20 +511,39 @@ function attach(canvas){
     bounds,canvasWidth:W,canvasHeight:H,horizon,focal});
    if(!sprite)return false;
    actorRenderer='webgl';
-   faces.push({sprite,...bounds,sway:0,opacity:1,layer,depth:z-(sleep?.14:1.8)});
+   faces.push({sprite,...bounds,sway:0,opacity:1,layer,depth:z-.19});
    return true;
   }
-  function billboard(bitmap,p,height,{sway=0,flip=false,opacity=1,colorShift=0,stride=null,guest=null,topFraction=1}={}){
+  function billboard(bitmap,p,height,{sway=0,flip=false,opacity=1}={}){
    if(!bitmap?.naturalWidth)return false;
    const [x,y,depth]=tr(p);
    if(depth<=near||depth>165)return true;
-   const h=height*focal/depth,w=h*bitmap.naturalWidth/(bitmap.naturalHeight*topFraction);
+   const h=height*focal/depth,w=h*bitmap.naturalWidth/bitmap.naturalHeight;
    const left=W*.5+x*focal/depth-w*.5,top=horizon-y*focal/depth-h;
-   if(left<W&&left+w>0&&top<H&&top+h>0){
-    faces.push({sprite:bitmap,left,top,width:w,height:h,flip,sway,opacity,layer,depth,colorShift,stride,topFraction});
-    if(guest)guestHits.push({...guest,left:left-5,top:top-25,right:left+w+5,bottom:top+h,depth,center:left+w/2,labelWidth:guest.name.length*3.8+8});
-   }
+   if(left<W&&left+w>0&&top<H&&top+h>0)faces.push({sprite:bitmap,left,top,width:w,height:h,flip,sway,opacity,layer,depth});
    return true;
+  }
+  function drawPerson(p,yaw,rig,{outfit,scale=humanScale[outfit],step=0,turn=0,grade=0,opacity=1,tones,harvesting=false,portraitKind}){
+   const [x,,depth]=tr(p);
+   if(depth<near-.5||depth>61||Math.abs(x)>3+depth*(W*.5/focal))return;
+   const c=Math.cos(yaw),s=Math.sin(yaw),compact=depth>19||harvesting;
+   const width=['fern','plum','azure','gold','woman'].includes(outfit)?.89:1;
+   const pose=rig.pose({moving:step>.001,distance:step,actualSpeed:dt?step/dt:0,scale,seconds,dt,turnDelta:turn,reduced});
+   if(harvesting){
+    const sweep=reduced?0:Math.sin(seconds*1.7+p.x)*.15;
+    pose.lean+=.44;
+    pose.arms[1]=[pose.arms[1][0],[.34,1.22,.31],[.14+sweep,.83,.6]];
+    pose.arms[0]=[pose.arms[0][0],[-.32,1.24,.22],[-.16,.91,.55-sweep]];
+   }
+   WindHiker.draw((points,color,light,_bias,material)=>{
+    const portrait=portraitPatterns[material?.kind];
+    face(points,color,light,-.026,portrait??heroPatterns[material?.kind],material,opacity,!portrait&&depth<14);
+   },([x,y,z])=>{
+    const lean=outfit==='elder'?.075*Math.max(0,y-.8):0;
+    const forward=z+lean;
+    return add(p,(x*width*c+forward*s)*scale,(y*(harvesting?.66:1)+z*grade)*scale,(forward*c-x*width*s)*scale);
+   },pose,'walk',false,outfit,{tones,compact,harvesting,portraitKind,materials:depth<15&&Boolean(heroPatterns.shell),
+    portrait:depth<19&&Boolean(portraitPatterns[portraitKind??(outfit==='anMay'?'anFace':'')])});
   }
   function stoneFace(points,color,light,bias=0,pattern=stonePattern,strength=1){
    if(!pattern){face(points,color,light,bias);return;}
@@ -716,16 +736,16 @@ function attach(canvas){
    const table=cafeFloorPoint(cafe.table.x,cafe.table.z),wood=[136,90,55],frame=[92,64,49];
    const tabletop=[175,123,75];
    box(table,1.94,.105,1.10,direction,tabletop,cafe.table.height-.105);
-   for(const x of [-.77,.77])for(const z of [-.40,.40])box(cafeFloorPoint(cafe.table.x+x,cafe.table.z+z),.102,.89,.10,direction,wood);
+   for(const x of [-.77,.77])for(const z of [-.40,.40])box(cafeFloorPoint(cafe.table.x+x,cafe.table.z+z),.102,cafe.table.height-.093,.10,direction,wood);
    for(const [i,{x,z,yaw}] of cafe.seats.entries()){
     const chair=cafeFloorPoint(x,z),heading=direction+yaw;
     const chairPoint=(side,ahead)=>add(chair,side*Math.cos(heading)+ahead*Math.sin(heading),0,ahead*Math.cos(heading)-side*Math.sin(heading));
     box(chair,.55,.075,.50,heading,wood,cafe.seatTop-.075);
     for(const side of [-.21,.21]){
      box(chairPoint(side,.19),.057,cafe.seatTop,.06,heading,frame);
-     box(chairPoint(side,-.215),.062,1.02,.065,heading,frame);
+     box(chairPoint(side,-.215),.062,.85,.065,heading,frame);
     }
-    box(chairPoint(0,-.215),.49,.19,.06,heading,wood,.78);
+    box(chairPoint(0,-.215),.49,.16,.06,heading,wood,.66);
     const shot=i?cafeScene?.guest:cafeScene?.player;
     if(!shot?.held){const cup=cafe.cups[i];cupAt(add(cafeFloorPoint(cup.x,cup.z),0,cup.y,0),heading,0,cupColors[i]);}
    }
@@ -757,20 +777,17 @@ function attach(canvas){
     const crown=add(p,r*.18,r*(.44+rand(i+3)*.3),-r*.1);
     for(let j=0;j<rim.length;j++)face([rim[j],rim[(j+1)%rim.length],crown],[129,132,112],.77+.075*j,-.12);
    }
-   if(!washing)for(const [index,id] of shoreVisitors.entries()){
+   if(!washing)for(const [index] of shoreVisitors.entries()){
     const wave=reduced?0:Math.sin(seconds*.9+index)*.06;
     const swimmer=surface(.76+index*.72,.60,.012+wave);
     const head=add(swimmer,0,.30,0),hair=[55,37,29],skin=index?[195,138,104]:[167,115,82];
-    const visitor=globalThis.TripSocial?.creators[id];
-    if(!billboard(creatorImages[visitor?.asset??id],swimmer,.55,{topFraction:.18,colorShift:visitor?.colorShift})){
      const ring=Array.from({length:9},(_,j)=>add(head,Math.sin(j*TAU/9)*.135,0,Math.cos(j*TAU/9)*.129));
      for(let j=0;j<ring.length;j++){
       const a=ring[j],b=ring[(j+1)%ring.length];
       face([add(a,0,-.16,0),add(b,0,-.16,0),b,a],skin,.83+j*.026);
       face([a,b,add(head,0,.23,.022)],hair,.84+j*.02);
      }
-     face([add(swimmer,-.26,.025,0),add(swimmer,.26,.025,0),add(swimmer,.17,.11,0),add(swimmer,-.17,.11,0)],skin,.82);
-    }
+    face([add(swimmer,-.26,.025,0),add(swimmer,.26,.025,0),add(swimmer,.17,.11,0),add(swimmer,-.17,.11,0)],skin,.82);
     for(let j=0;j<9;j++){
      const reed=surface(.31+j*.103,.91,.012),height=.28+rand(19+j*9)*.57;
      face([reed,add(reed,.075,0,.033),add(reed,(j%2?.11:-.13)+wave,height,.078)],[102,129,62],1);
@@ -1047,7 +1064,7 @@ function attach(canvas){
     }
    }
    const seat=actor.pose({mode:'bike',seconds,dt,reduced});
-   WindHiker.draw(heroFace,([x,y,z])=>shift(pos,x*.83,y*.83+.59,z*.83-.46),seat,'bike',false,undefined,actorOptions);
+   WindHiker.draw(heroFace,([x,y,z])=>shift(pos,x*humanScale.hero,y*humanScale.hero+.63,z*humanScale.hero-.46),seat,'bike',false,undefined,actorOptions);
   }else if(!insideTent){
    if(mode!=='walk'){
     const isBike=mode==='bike',bikeColor=isBike?[192,147,66]:[94,128,108];
@@ -1056,7 +1073,7 @@ function attach(canvas){
     box(shift(pos,0,0,-.25),.33,.105,.44,heading,[58,63,51],.96,-1.5);
     box(shift(pos,0,0,.79),.69,.077,.074,heading,[75,81,65],1.11,-1.5);
    }
-   const scale=mode==='walk'?1.20:1;
+   const scale=mode==='walk'?humanScale.hero:.78;
    const crouch=sleep?.crouch??0;
    const pose=actor.pose({moving:moving||steppingToWater,mode,speed,actualSpeed:(steppingToWater||sleep)&&dt?distance/dt:actualSpeed,distance,scale,jump,seconds,dt,action:steppingToWater||sleep?'':action,actionTime:washing?washTime:actionTime,turn:steer,turnDelta,reduced,trekking:!sleep&&clothing!=='trail'});
    const grade=washing||sleep?0:E.grade(route,d)*Math.cos(direction-heading);
@@ -1064,39 +1081,26 @@ function attach(canvas){
    const lift=E.jumpHeight(jump);
    if(mode!=='walk'||clothing!=='trail'||(action&&!sleep)||crouch>.02||damage||jump!==null||!projectHiker(scale,grade,footing)){
     pose.lean+=crouch*.36;
-    WindHiker.draw(heroFace,([x,y,z])=>shift(pos,x*scale,(y*(1-crouch*.43)+z*grade)*scale+footing+lift,z*scale),pose,mode,damage,undefined,actorOptions);
+    WindHiker.draw(heroFace,([x,y,z])=>shift(pos,x*scale,(y*(1-crouch*.25)+z*grade)*scale+footing+lift,z*scale),pose,mode,damage,undefined,actorOptions);
    }
   }
   if(webglWasDrawn&&actorRenderer!=='webgl')hikerMotion?.reset();
   webglWasDrawn=actorRenderer==='webgl';
   if(canvas.dataset&&canvas.dataset.characterRenderer!==actorRenderer)canvas.dataset.characterRenderer=actorRenderer;
   if(companion&&mode==='walk'){
-   const previous=companionWalk;
-   companionWalk=companionTrail(route,d,viewDirection,previous,dt,offset);
-   const {ground,yaw,turn,step,grade}=companionWalk,scale=.93,co=Math.cos(yaw),si=Math.sin(yaw);
-   const phase=((previous?.phase??0)+step*TAU/1.42)%TAU;
-   const weight=mix(previous?.weight??0,dt?cap(step/(dt*2.2),0,1):0,1-Math.exp(-dt*12));
-   Object.assign(companionWalk,{phase,weight});
-   const relative=yaw-Math.atan2(cam.x-ground.x,cam.z-ground.z);
-   const front=Math.cos(relative)>.10,photos=companionImages[companion],picture=front?photos?.front:photos?.back;
-   const stride=!reduced&&weight>.025?{phase,weight,knees:[.69,.50]}:null;
-   const feet=add(ground,0,.15,0);
+   companionWalk=companionTrail(route,d,viewDirection,companionWalk,dt,offset);
+   const {ground,yaw,turn,step,grade}=companionWalk,feet=add(ground,0,.15,0);
    layer=1.51;
    for(let i=0;i<4;i++){
     const rim=Array.from({length:16},(_,j)=>{
      const a=j*TAU/16,size=1-i*.13;
-     return add(feet,Math.cos(a)*.45*size,.019,Math.sin(a)*.38*size);
+     return add(feet,Math.cos(a)*.35*size,.019,Math.sin(a)*.30*size);
     });
     face(rim,[42,38,29],1,0,null,null,.057);
    }
    layer=2;
-   if(!billboard(picture??photos?.front,feet,2.27,{
-    flip:Math.sin(relative)>0,stride,sway:stride?Math.sin(phase)*weight*.018:0
-   })){
-    const pose=follower.pose({moving:step>.001,distance:step,actualSpeed:dt?step/dt:0,scale,seconds,dt,turnDelta:turn,reduced});
-    WindHiker.draw((p,c,light)=>face(p,c,light,-.55),([x,y,z])=>
-     add(ground,(x*co+z*si)*scale,.14+(y+z*grade)*scale,(z*co-x*si)*scale),pose,'walk',false,D.companions[companion]?.outfit??companion);
-   }
+   const member=D.companions[companion];
+   drawPerson(feet,yaw,follower,{outfit:member?.outfit??companion,step,turn,grade,portraitKind:member?companion+'Face':undefined});
   }else if(companionWalk){companionWalk=null;follower.reset();}
   for(const resident of residents){
    const {x,z,angle,size,phase,rig,outfit}=resident;
@@ -1109,20 +1113,15 @@ function attach(canvas){
    const dx=Math.sin(angle)*wave*range,dz=Math.cos(angle)*wave*range;
    const p={x:x+dx,z:z+dz,h:land(x+dx,z+dz)+.15};
    const facing=angle+(stride<0?Math.PI:0);
-   if(billboard(localImages[outfit],p,2.46*size,{
-    flip:Math.sin(facing-Math.atan2(p.x-cam.x,p.z-cam.z))>0,
-    stride:walking?{phase:seconds*speed*6+phase,weight:.48,knees:[.71,.50]}:null,
-    sway:walking?Math.sin(seconds*speed*6+phase)*.032:0
-   }))continue;
-   const cos=Math.cos(facing),sin=Math.sin(facing);
-   const pose=rig.pose({moving:walking,speed:.86,actualSpeed:speed*7*Math.abs(stride),seconds:seconds+phase,dt,reduced});
-   WindHiker.draw((points,color,light)=>face(points,color,light,-.55),([u,v,w])=>{
-    const lean=outfit==='elder'?.08*Math.max(0,v-.8):0;
-    return add(p,(u*cos+(w+lean)*sin)*size,v*size,((w+lean)*cos-u*sin)*size);
-   },pose,'walk',false,outfit);
+   const distance=walking?Math.abs(stride)*speed*.35*range*dt:0;
+   drawPerson(p,facing,rig,{outfit,scale:size,step:distance});
   }
   const society=globalThis.TripSocial;
   const activeRoad=new Set();
+  function walkerPoint(path,d,lane){
+   const {origin,sign}=routeOrigin(path);
+   return E.roadPoint(path,d,Math.min(lane,roadEdge(origin+sign*d)-.65));
+  }
   for(const {id,from,to,start,end} of roadGuests){
    if(socialGuests?.includes(id))continue;
    activeRoad.add(id);
@@ -1132,28 +1131,34 @@ function attach(canvas){
    const seed=guestSeeds.get(id)??0;
    const target=length*cap((clock-start)/(end-start),0,1),key=routeKey+'/'+start,lane=2.55+rand(seed)*.56;
    let walker=roadActors.get(id);
-   if(walker?.key!==key){walker={key,path,lane,distance:target,phase:rand(seed)*TAU,weight:0,opacity:0};roadActors.set(id,walker);}
-   const before=E.roadPoint(path,walker.distance,lane);
+   if(walker?.key!==key){walker={key,path,lane,distance:target,step:0,opacity:0,rig:WindHiker.create(rand(seed)*TAU)};roadActors.set(id,walker);}
+   const before=walkerPoint(path,walker.distance,lane);
    const nearby=Math.hypot(before.x-pos.x,before.z-pos.z)<74;
-   if(!nearby){walker.distance=target;walker.opacity=0;walker.weight=0;continue;}
+   if(!nearby){walker.distance=target;walker.opacity=0;continue;}
    const pace=.87+rand(seed+21)*.35;
    const next=talkGuest===id?walker.distance:stepGuest(walker.distance,Math.max(target,walker.distance),pace,dt);
-   const step=next-walker.distance;
+   walker.step=next-walker.distance;
    walker.distance=next;
-   walker.phase=(walker.phase+step*TAU/1.38)%TAU;
-   walker.weight=mix(walker.weight,dt?cap(step/(dt*pace),0,1):0,1-Math.exp(-dt*8));
    walker.opacity=Math.min(1,walker.opacity+dt*2.4);
   }
-  function drawGuest(id,p,{phase=0,weight=0,opacity=1,road=false,talking=false,interactive=false}={}){
+  function drawGuest(id,p,yaw,walker,{road=false,talking=false,interactive=false}={}){
    const person=society.creators[id],asset=person.asset??id;
+   const outfit=guestOutfits[asset]??(person.gender==='female'?'fern':'indigo');
+   const {opacity=1,step,rig}=walker,scale=humanScale[outfit]*(.97+.06*rand(guestSeeds.get(id)??0));
    const proximity=Math.hypot(p.x-pos.x,p.z-pos.z);
-   const stride=weight>.03&&!reduced?{phase,weight,knees:walkKnees[asset]}:null;
-   const sway=reduced?0:stride?Math.sin(phase)*weight*.017:talking?Math.sin(seconds*2.5)*.012:0;
-   const guest=interactive&&proximity<45?{id,road,proximity,name:person.name,canTalk:proximity<(road?9:22)}:null;
-   if(!billboard(creatorImages[asset],p,2.45,{opacity,colorShift:person.colorShift,stride,sway,guest}))return;
-   if(!ctx.fillText||opacity<.5)return;
-   const [x,y,z]=tr(add(p,0,2.72,0));
-   if(z>near&&z<40)faces.push({label:person.name+(talking?' …':''),x:W*.5+x*focal/z,y:horizon-y*focal/z,depth:z-.15,layer:2});
+   const [x,y,z]=tr(p),[topX,topY,topDepth]=tr(add(p,0,scale*2.48,0));
+   if(z<near||z>60||topDepth<=near)return;
+   const foot=horizon-y*focal/z,top=horizon-topY*focal/topDepth,center=W*.5+topX*focal/topDepth;
+   const radius=Math.max(9,.52*scale*focal/z);
+   if(center<-radius||center>W+radius||top>H||foot<0)return;
+   const nextYaw=angular(walker.yaw??null,yaw,1-Math.exp(-dt*10));
+   const turn=walker.yaw===undefined?0:nextYaw-walker.yaw;
+   walker.yaw=nextYaw;
+   drawPerson(p,nextYaw,rig,{outfit,step,turn,scale,opacity,grade:road?E.grade(walker.path,walker.distance):0});
+   if(interactive&&proximity<45)guestHits.push({id,road,proximity,name:person.name,canTalk:proximity<(road?9:22),
+    left:Math.min(center,W*.5+x*focal/z)-radius,right:Math.max(center,W*.5+x*focal/z)+radius,
+    top:top-25,bottom:foot,depth:z,center,labelWidth:person.name.length*3.8+8});
+   if(ctx.fillText&&opacity>=.5&&z<40)faces.push({label:person.name+(talking?' …':''),x:center,y:top-6,depth:z-.15,layer:2});
   }
   for(const [id,walker] of roadActors){
    const active=activeRoad.has(id);
@@ -1162,9 +1167,12 @@ function attach(canvas){
     if(walker.opacity<=0||socialGuests?.includes(id)){roadActors.delete(id);continue;}
    }
    if(!walker.opacity)continue;
-   const p=E.roadPoint(walker.path,walker.distance,walker.lane);
+   const p=walkerPoint(walker.path,walker.distance,walker.lane);
    if(Math.hypot(p.x-cam.x,p.z-cam.z)>57)continue;
-   drawGuest(id,p,{...walker,road:true,talking:talkGuest===id,interactive:active&&walker.opacity>.65&&!detained});
+   const a=E.sample(walker.path,walker.distance-1),b=E.sample(walker.path,walker.distance+1);
+   const talking=talkGuest===id,yaw=talking?Math.atan2(pos.x-p.x,pos.z-p.z):Math.atan2(b.x-a.x,b.z-a.z);
+   if(!active)walker.step=0;
+   drawGuest(id,add(p,0,.14,0),yaw,walker,{road:true,talking,interactive:active&&walker.opacity>.65&&!detained});
   }
   if(socialGuests?.length){
    const speaking=Math.floor(seconds/4)%socialGuests.length;
@@ -1186,20 +1194,23 @@ function attach(canvas){
     const p=cafe&&!responding?(id==='an'?cafePoint(cafe.guestStart[0]+.24*Math.sin(walk),cafe.guestStart[1]+.31*Math.sin(walk*.67)):
      cafePoint(3.9+i*.82+.66*Math.sin(walk),11.6+i*2.3+1.1*Math.sin(walk*.64))):add(base,side*cs+ahead*sn,0,ahead*cs-side*sn);
     let walker=stopActors.get(id);
-    if(!walker||Math.hypot(walker.x-p.x,walker.z-p.z)>27){walker={x:p.x,z:p.z,phase:rand(seed)*TAU,weight:0};stopActors.set(id,walker);}
+    if(!walker||Math.hypot(walker.x-p.x,walker.z-p.z)>27){walker={x:p.x,z:p.z,step:0,rig:WindHiker.create(rand(seed)*TAU)};stopActors.set(id,walker);}
+    const pathYaw=Math.atan2(p.x-walker.x,p.z-walker.z);
     const gap=Math.hypot(p.x-walker.x,p.z-walker.z),step=Math.min(gap,dt*(responding?1.32:.94));
     if(step){walker.x+=(p.x-walker.x)*step/gap;walker.z+=(p.z-walker.z)*step/gap;}
-    walker.phase=(walker.phase+step*TAU/1.28)%TAU;
-    walker.weight=mix(walker.weight,dt?cap(step/dt,0,1):0,1-Math.exp(-dt*9));
+    walker.step=step;
     const talking=courting?responding:speaking===i;
-    drawGuest(id,{x:walker.x,z:walker.z,h:land(walker.x,walker.z)+.12},{...walker,talking,interactive:!detained});
+    const yaw=step<=.002||responding?Math.atan2(pos.x-walker.x,pos.z-walker.z):pathYaw;
+    drawGuest(id,{x:walker.x,z:walker.z,h:land(walker.x,walker.z)+.12},yaw,walker,{talking,interactive:!detained});
    }
   }
   for(const id of stopActors.keys())if(!socialGuests?.includes(id))stopActors.delete(id);
-  for(const farm of farms){
-   if(Math.hypot(farm.x-cam.x,farm.z-cam.z)>61||!farm.rows.length)continue;
+  for(const [i,farm] of farms.entries()){
+   if(Math.hypot(farm.x-cam.x,farm.z-cam.z)>44||!farm.rows.length)continue;
    const crop=farm.rows[Math.floor(farm.rows.length*.34)].crop;
-   billboard(farmer,crop,1.59,{sway:reduced?0:Math.sin(seconds*1.8+farm.x)*.057,flip:farm.kind==='tea'});
+   drawPerson(crop,farm.kind==='tea'?1.2:-.7,farmRigs[i],{
+    outfit:'woman',harvesting:true,tones:{jacket:[85,112,126],pants:[58,68,69],scarf:[107,123,124]}
+   });
   }
   if(dark<.62&&rain<.48){
    for(let i=0;i<6;i++){
@@ -1217,27 +1228,41 @@ function attach(canvas){
    }
   }
   pets.forEach((name,i)=>{
-   const dog=name==='dog',size=dog?1:.72,at=d-viewDirection*(1.65+i*2.0);
+   const dog=name==='dog',size=dog?1:.67,at=d-viewDirection*(1.65+i*2.0);
    const p=E.roadPoint(route,at,(i%2?1:-1)*.58);
    p.h+=.15;
-   if(billboard(petImages[name],p,dog?.97:.66,{
-    flip:Math.sin(heading-Math.atan2(cam.x-p.x,cam.z-p.z))>0,
-    sway:moving&&!reduced?Math.sin(seconds*9+i)*.042:0
-   }))return;
-   const color=dog?[163,117,77]:[195,170,135];
-   const part=(x,y,z,w,h,l,c)=>box(shift(p,x*size,y*size,z*size),w*size,h*size,l*size,heading,c,0,-3.9);
-   part(0,.26,0,.41,.34,.77,color);
-   part(0,.44,.43,.36,.31,.40,color);
-   part(0,.43,.66,.22,.17,.23,dog?[106,77,55]:[132,110,88]);
-   for(const side of [-1,1]){
-    part(side*.128,.70,.39,.108,dog?.15:.20,.16,color);
-    for(const end of [-1,1]){
-     const stride=moving?Math.sin(seconds*12+i+side*end*1.6)*.095:0;
-     part(side*.134,Math.max(0,stride*.42),end*.25+stride,.1,.31,.13,color);
+   const point=(x,y,z)=>shift(p,x*size,y*size,z*size);
+   const color=dog?[164,117,70]:[195,137,83],fur=dog?[186,141,88]:[209,154,98],nose=[74,55,43];
+   function body(x,y,z,width,height,length,coat){
+    const rows=Array.from({length:6},(_,ring)=>{
+     const phi=-Math.PI*.5+Math.PI*ring/5;
+     return Array.from({length:8},(_,side)=>{
+      const a=side*TAU/8,c=Math.cos(phi);
+      return point(x+Math.sin(a)*width*c,y+Math.sin(phi)*height,z+Math.cos(a)*length*c);
+     });
+    });
+    for(let ring=1;ring<rows.length;ring++)for(let j=0;j<8;j++){
+     const k=(j+1)%8;
+     face([rows[ring-1][j],rows[ring-1][k],rows[ring][k],rows[ring][j]],coat,.78+ring*.062+.07*Math.sin((j+.5)*TAU/8));
     }
    }
-   const tail=shift(p,0,.43*size,-.35*size),tip=shift(p,Math.sin(seconds*4)*.12,.77*size,-.72*size);
-   face([add(tail,-.06,0,0),add(tail,.06,.045,0),add(tip,.036,0,0),add(tip,-.036,0,0)],color,.9,-3.9);
+   body(0,.45,-.045,.21,.225,.42,color);
+   body(0,.65,.30,.174,.167,.189,fur);
+   body(0,.612,.465,.112,.081,dog?.151:.088,fur);
+   body(0,.635,dog?.569:.525,.052,.046,.031,nose);
+   for(const side of [-1,1]){
+    const ear=[point(side*.07,.74,.265),point(side*.163,.75,.288),point(side*.145,dog?.94:.86,.253)];
+    face(ear,color,.93);face([ear[0],ear[2],point(side*.122,.771,.303),ear[1]],fur,.86,-.02);
+    body(side*.113,.697,.416,.023,.022,.016,nose);
+    for(const end of [-1,1]){
+     const stride=moving&&!reduced?Math.sin(seconds*10+i+side*end*1.46)*.133:0;
+     const z=end*.236+stride;
+     body(side*.133,.195+Math.max(0,stride*.43),z,.059,.202,.062,fur);
+     body(side*.133,.049+Math.max(0,stride*.43),z+.050,.072,.047,.104,color);
+    }
+   }
+   const wag=reduced?0:Math.sin(seconds*4)*.115;
+   for(let i=0;i<5;i++)body(wag*i/4,.41+i*.075,-.39-i*.064,.063-i*.006,.067-i*.007,.086-i*.007,color);
   });
   function drawMaterial(f){
    const [[u0,v0],[u1,v1],[u2,v2]]=f.uv;
@@ -1257,23 +1282,6 @@ function attach(canvas){
    ctx.transform(ax,ay,bx,by,x0-ax*u0-bx*v0,y0-ay*u0-by*v0);
    ctx.fillStyle=f.pattern;ctx.fill();
    ctx.restore();
-  }
-  function drawGuestStride({sprite,width,height,stride}){
-   const srcWidth=sprite.naturalWidth,srcHeight=sprite.naturalHeight;
-   const {phase,weight,knees:[knee,split]}=stride;
-   const x=-width/2;
-   ctx.drawImage(sprite,0,0,srcWidth,knee*srcHeight,x,-height,width,knee*height);
-   for(const [i,[from,to]] of [[0,split],[split,1]].entries()){
-    const step=phase+i*Math.PI,lift=Math.max(0,Math.sin(step))*weight*height*.042;
-    const reach=Math.cos(step)*weight*width*.073;
-    for(let row=0;row<6;row++){
-     const a=row/6,b=(row+1)/6;
-     const start=knee+a*(1-knee),end=knee+b*(1-knee);
-     const sy=(start-1)*height-lift*a*a,ey=(end-1)*height-lift*b*b;
-     ctx.drawImage(sprite,from*srcWidth,start*srcHeight,(to-from)*srcWidth,(end-start)*srcHeight,
-      x+from*width+reach*a*a,sy,(to-from)*width,ey-sy+.42);
-    }
-   }
   }
   const flattened=new Set();
   for(const [kind,portrait] of Object.entries(portraitLayers)){
@@ -1307,13 +1315,10 @@ function attach(canvas){
    if(f.icon){ctx.font=f.size+'px system-ui';ctx.textAlign='center';ctx.fillText(f.icon,f.x,f.y);continue;}
    if(f.sprite){
     ctx.save();ctx.globalAlpha=f.opacity;
-    if(f.colorShift)ctx.filter='hue-rotate('+f.colorShift+'deg)';
     ctx.translate(f.left+f.width*.5,f.top+f.height);
     ctx.rotate(f.sway);
     if(f.flip)ctx.scale(-1,1);
-   if(f.stride?.knees&&f.height>=55)drawGuestStride(f);
-   else if(f.topFraction<1)ctx.drawImage(f.sprite,0,0,f.sprite.naturalWidth,f.sprite.naturalHeight*f.topFraction,-f.width*.5,-f.height,f.width,f.height);
-   else ctx.drawImage(f.sprite,-f.width*.5,-f.height,f.width,f.height);
+    ctx.drawImage(f.sprite,-f.width*.5,-f.height,f.width,f.height);
     ctx.restore();continue;
    }
    let polygon=f.screen;

@@ -5,6 +5,11 @@ const vm=require('node:vm');
 const {execFileSync}=require('node:child_process');
 const root=path.resolve(__dirname,'..');
 const heroLandmarks=[[112,113],[155,129],[201,148],[233,173],[267,206],[284,220],[319,246],[354,268],[408,300]];
+function landmarkHeight(landmarks,pixelY){
+ const index=Math.max(1,landmarks.findIndex(([row])=>row>=pixelY));
+ const [a,y]=landmarks[index-1],[b,z]=landmarks[index];
+ return y+(z-y)*(pixelY-a)/(b-a);
+}
 const portraits={
  'an-may':{source:'an-may.js',global:'TripAnMay',file:'an-may-face.webp',
   front:({x,pixelY})=>[349-x/.00138,pixelY],
@@ -14,15 +19,26 @@ const portraits={
   side:({x,z,pixelY})=>[1024+(z-.177)*420-Math.abs(x)*575,pixelY*.99-3+Math.abs(x)*14]},
  'hero-photo':{source:'hero-face.js',global:'TripHeroFace',file:'hero-face.jpg',size:[790,395],
   front:({x,pixelY})=>{
-   const next=heroLandmarks.findIndex(([row])=>row>=pixelY),index=Math.max(1,next);
-   const [a,y]=heroLandmarks[index-1],[b,z]=heroLandmarks[index];
-   const h=y+(z-y)*(pixelY-a)/(b-a);
+   const h=landmarkHeight(heroLandmarks,pixelY);
    const width=88-Math.max(0,h-215)*.22-Math.max(0,h-241)*.36;
    return [211-x*width/.158,h+.042*Math.abs(x*400)];
   }}
 };
-const [character,sheet]=process.argv.slice(2),portrait=portraits[character];
-if(!portrait||!sheet)throw Error('Usage: node tools/bake-face-atlas.cjs <hero|an-may|hero-photo> <reference sheet>');
+const [character,sheet,id,...measurements]=process.argv.slice(2);
+let portrait=portraits[character];
+if(character==='companion-photo'&&['linh','minh','thao','mai','vy'].includes(id)&&measurements.length===7){
+ const [center,eye,nose,mouth,chin,width,left]=measurements.map(Number);
+ if(![center,eye,nose,mouth,chin,width,left].every(Number.isFinite))throw Error('Invalid photo landmarks');
+ const landmarks=[[112,eye-(nose-eye)*1.32],[155,eye-(nose-eye)*.84],[201,eye-(nose-eye)*.38],[233,eye+2],
+  [267,nose-5],[284,nose+6],[319,mouth],[354,mouth+(chin-mouth)*.37],[408,chin]];
+ portrait={source:'hero-face.js',global:'TripHeroFace',file:'companion-'+id+'-face.webp',size:[512,512],front({x,pixelY}){
+  const h=landmarkHeight(landmarks,pixelY),jaw=1-.38*smoothStep((h-mouth)/(chin-mouth));
+  const cheek=x>0?left:width;
+  return [center-x*cheek*jaw/.158,h+Math.abs(x)*15];
+ }};
+}
+if(!portrait||!sheet)throw Error('Usage: bake-face-atlas.cjs <hero|an-may|hero-photo> <reference sheet> or companion-photo <crop> <id> <center eye nose mouth chin rightWidth leftWidth>');
+function smoothStep(value){const t=Math.max(0,Math.min(1,value));return t*t*(3-2*t);}
 const shape=vm.createContext({});
 for(const file of ['portrait-mesh.js',portrait.source])vm.runInContext(fs.readFileSync(path.join(root,'map',file),'utf8'),shape);
 const {textureSize:size,end,rowCount,point,smooth}=shape[portrait.global];

@@ -1,19 +1,19 @@
 'use strict';
 globalThis.TripCafe=(()=>{
- const duration=17.4,table={x:-5.35,z:6.8,height:.98},seatTop=.48;
+ const duration=17.4,table={x:-5.35,z:6.8,height:.82},seatTop=.43;
  const clamp=t=>Math.min(1,Math.max(0,t));
  const ease=t=>{t=clamp(t);return t*t*(3-2*t);};
  const mix=(a,b,t)=>a+(b-a)*t;
  const tween=(t,start,end)=>ease((t-start)/(end-start));
- const playerTrack=[[0,0],[-2.6,2.45],[-4.1,4.9],[-3.98,6.8]];
- const guestTrack=[[-7.5,3.7],[-7.65,4.9],[-6.77,6.8]];
+ const playerTrack=[[0,0],[-2.6,2.45],[-4.1,4.9],[-4.15,6.8]];
+ const guestTrack=[[-7.5,3.7],[-7.65,4.9],[-6.60,6.8]];
  const slideBack=.19;
  const seats=[playerTrack,guestTrack].map((track,i)=>{
   const [x,z]=track.at(-1),yaw=i?Math.PI/2:-Math.PI/2;
   return {x:x-Math.sin(yaw)*slideBack,z,yaw};
  });
  const cupHeight=.16;
- const cups=seats.map(({x,z,yaw})=>({x:x+Math.sin(yaw)*.79,z:z-Math.sin(yaw)*.14,y:table.height+cupHeight/2}));
+ const cups=seats.map(({x,z,yaw})=>({x:x+Math.sin(yaw)*.60,z:z-Math.sin(yaw)*.14,y:table.height+cupHeight/2}));
  function roundPath(track){
   const points=[track[0]];
   for(let i=1;i<track.length-1;i++){
@@ -54,7 +54,8 @@ globalThis.TripCafe=(()=>{
   const sip=tween(t,8.08+offset,8.54+offset)*(1-tween(t,8.86+offset,9.27+offset));
   const held=t>=7.35+offset&&t<10.12+offset;
   const walking=t>begin&&t<arrive||t>returnAt&&t<end;
-  return {...p,yaw:facing(yaw,guest?-0.29:0,settle),seat,slide,reach,rise,sip,held,walking,scale:guest?1.05:1.2};
+  return {...p,yaw:facing(yaw,guest?-0.29:0,settle),seat,slide,reach,rise,sip,held,walking,
+   scale:WindHiker.worldScale[guest?'anMay':'hero']};
  }
  function sample(t){
   return {player:performer(t,false),guest:performer(t,true),framing:tween(t,0,2.8)*(1-tween(t,14.2,duration)),
