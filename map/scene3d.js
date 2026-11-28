@@ -191,8 +191,9 @@ function attach(canvas){
  const localImages=Object.fromEntries(['woman','elder','child'].map(kind=>[kind,image('assets/resident-'+kind+'.webp')]));
  const grass=image('assets/ground-grass.webp'),dirt=image('assets/ground-trail.webp');
  const heroImages=Object.fromEntries(['shell','canvas','leather','cordura'].map(kind=>[kind,image('assets/hiker-'+kind+'.webp')]));
+ const anFaceImage=image('assets/an-may-face.webp');
  const heroPatterns={};
- let grassPattern,dirtPattern;
+ let grassPattern,dirtPattern,anFacePattern;
  const render=({route,d,mode='walk',moving=false,seconds=0,orbit=0,look=0,viewpoint=false,camping=false,pickup=null,hazard=null,damage=false,pets=[],companion,clothing='trail',clothingPreview=false,socialGuests=null,roadGuests=[],shoreVisitors=[],romanceGuest=null,talkGuest=null,detained=false,bathSite=null,cafeSite=false,offset=0,speed=0,actualSpeed=0,viewDirection=actualSpeed<0?-1:1,jump=null,action='',actionTime=0,actionDuration=8,steer=0,reduced=false,clock=450,weather=E.weather(clock)})=>{
   if(action||clothingPreview)mode='walk';
   guestHits=[];
@@ -248,7 +249,8 @@ function attach(canvas){
   const angular=(old,want,alpha)=>old===null?want:old+Math.atan2(Math.sin(want-old),Math.cos(want-old))*alpha;
   const travelBearing=direction+(viewDirection<0?Math.PI:0);
   const framing=cafeScene?.framing??0;
-  const target=mix(travelBearing+orbit+(clothingPreview?0:mode==='walk'?.32:mode==='cart'?.24:0),direction+.08,framing);
+  const portrait=cafeScene?.portrait??0;
+  const target=mix(travelBearing+orbit+(clothingPreview?0:mode==='walk'?.32:mode==='cart'?.24:0),direction+.08-portrait*.57,framing);
   angle=angular(angle,target,1-Math.exp(-dt*5.5));
   const facing=mode==='walk'&&(moving||steppingToWater)&&distance>.001?Math.atan2(dx,dz):travelBearing;
   const courting=action==='romance'&&socialGuests?.includes(romanceGuest);
@@ -267,8 +269,8 @@ function attach(canvas){
    actorYaw+=turnDelta;
   }
   const heading=actorYaw,fx=Math.sin(angle),fz=Math.cos(angle),rx=fz,rz=-fx;
-  const follow=mix(clothingPreview?4.9:viewpoint?-27:mode==='cart'?13:mode==='car'?10.1:mode==='walk'?8.65:8.6,6.25,framing);
-  const focus=cafeScene?cafePoint(cafe.table.x,cafe.table.z-.42):pos;
+  const follow=mix(clothingPreview?4.9:viewpoint?-27:mode==='cart'?13:mode==='car'?10.1:mode==='walk'?8.65:8.6,6.25-portrait*1.14,framing);
+  const focus=cafeScene?cafePoint(cafe.table.x-portrait*.41,cafe.table.z-.42):pos;
   const want={x:mix(pos.x,focus.x,framing)-fx*follow+rx*.29,h:mix(pos.h,terraceY,framing)+mix(clothingPreview?2.32:viewpoint?11:mode==='cart'?4.25:mode==='car'?3.65:3.28,3.06,framing),z:mix(pos.z,focus.z,framing)-fz*follow+rz*.29};
   want.h=Math.max(want.h,land(want.x,want.z)+1.8);
   if(!camera||Math.hypot(want.x-camera.x,want.z-camera.z)>24)camera=want;
@@ -348,6 +350,7 @@ function attach(canvas){
   for(const [kind,bitmap] of Object.entries(heroImages)){
    if(!heroPatterns[kind]&&bitmap?.naturalWidth)heroPatterns[kind]=ctx.createPattern(bitmap,'repeat');
   }
+  if(!anFacePattern&&anFaceImage?.naturalWidth)anFacePattern=ctx.createPattern(anFaceImage,'no-repeat');
   const actorOptions={clothing,materials:Boolean(heroPatterns.shell),closeup:clothingPreview};
   function face(points,c,shade=1,bias=0,pattern=null,material=null,coverage=1,closeMesh=false){
    const ps=points.map(tr);if(ps.every(v=>v[2]<near)||ps.every(v=>v[2]>385))return;
@@ -775,9 +778,12 @@ function attach(canvas){
     if(shot.seat>0||shot.reach>0){
      const cup=cafe.cups[index],point=cafeFloorPoint(cup.x,cup.z),dx=point.x-p.x,dz=point.z-p.z;
      const local=[(dx*c-dz*s)/scale,(point.h+cup.y-p.h)/scale,(dx*s+dz*c)/scale];
-     pose=WindHiker.atTable(pose,{...shot,seatTop:cafe.seatTop,cup:local});
+     pose=WindHiker.atTable(pose,{...shot,seatTop:cafe.seatTop,cup:local,guest:index===1});
     }
-    WindHiker.draw((points,color,light)=>face(points,color,light,-.035,null,null,1,true),world,pose,'walk',false,index?'anMay':undefined,{clothing,closeup:true});
+    WindHiker.draw((points,color,light,_bias,material)=>{
+     const photo=material?.kind==='anFace';
+     face(points,color,light,-.035,photo?anFacePattern:null,material,1,!photo);
+    },world,pose,'walk',false,index?'anMay':undefined,{clothing,closeup:true,portrait:Boolean(anFacePattern)});
     if(shot.held){
      const wrist=WindHiker.armPoints(pose)[1][2],center=world([wrist[0]-.092,wrist[1]+.012,wrist[2]+.016]);
      cupAt(center,yaw,shot.sip*.49,cupColors[index]);
@@ -981,13 +987,13 @@ function attach(canvas){
    const determinant=du1*dv2-du2*dv1;
    if(Math.abs(determinant)<.01)return;
    const screenArea=Math.abs((x1-x0)*(y2-y0)-(x2-x0)*(y1-y0));
-   if(f.material&&screenArea<(clothingPreview?22:57))return;
+   if(f.material&&screenArea<(f.material==='anFace'?.06:clothingPreview?22:57))return;
    const ax=((x1-x0)*dv2-(x2-x0)*dv1)/determinant;
    const ay=((y1-y0)*dv2-(y2-y0)*dv1)/determinant;
    const bx=(du1*(x2-x0)-du2*(x1-x0))/determinant;
    const by=(du1*(y2-y0)-du2*(y1-y0))/determinant;
    ctx.save();
-   if(f.material)ctx.globalAlpha=f.material==='shell'?.14:.24;
+   if(f.material)ctx.globalAlpha=f.material==='anFace'?1:f.material==='shell'?.14:.24;
    else ctx.globalAlpha=cap((48-f.depth)/22,0,.82)*(f.layer===1?1-wet*.60:1);
    ctx.transform(ax,ay,bx,by,x0-ax*u0-bx*v0,y0-ay*u0-by*v0);
    ctx.fillStyle=f.pattern;ctx.fill();

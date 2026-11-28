@@ -57,7 +57,8 @@ globalThis.TripCafe=(()=>{
   return {...p,yaw:facing(yaw,guest?-0.29:0,settle),seat,slide,reach,rise,sip,held,walking,scale:guest?1.05:1.2};
  }
  function sample(t){
-  return {player:performer(t,false),guest:performer(t,true),framing:tween(t,0,2.8)*(1-tween(t,14.2,duration))};
+  return {player:performer(t,false),guest:performer(t,true),framing:tween(t,0,2.8)*(1-tween(t,14.2,duration)),
+   portrait:tween(t,5.8,7.6)*(1-tween(t,10.2,12.5))};
  }
  return {duration,table,seatTop,seats,cups,cupHeight,guestStart:guestTrack[0],sample};
 })();

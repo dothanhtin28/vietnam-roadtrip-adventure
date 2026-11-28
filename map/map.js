@@ -600,12 +600,13 @@ function renderSocial(local){
  const actions=dom('div');actions.className='social-actions';
  for(const [key,details] of Object.entries(S.actions)){
   if(!S.visible(s,id,key))continue;
-  const label=key==='outing'?spot.outing+' · '+details.cost+'k':key==='breakup'&&person.relationship==='married'?'Ly hôn':details.label;
+  const replay=key==='cafe'&&scene&&person.done.cafe===E.day(s);
+  const label=replay?'Xem lại cảnh uống nước':key==='outing'?spot.outing+' · '+details.cost+'k':key==='breakup'&&person.relationship==='married'?'Ly hôn':details.label;
   const romance=['flirt','date','confess','proposal','wedding'].includes(key);
   const animation=key==='cafe'&&scene?'cafe':key==='private'?'private':romance?'romance':key==='clip'?'photo':key==='meal'?'meal':null;
   const seconds=animation==='cafe'?TripCafe.duration:key==='private'?3.9:romance?3.5:2.4;
-  const button=socialButton(label,()=>finish(S.interact(s,id,key),animation,seconds,romance?id:null),activity?.kind==='cafe'||!S.available(s,id,key,spot));
-  button.title=S.requirements(s,id,key);
+  const button=socialButton(label,()=>finish(replay?'Anh và An Mây cùng ngồi uống nước.':S.interact(s,id,key),animation,seconds,romance?id:null),activity?.kind==='cafe'||(!replay&&!S.available(s,id,key,spot)));
+  if(!replay)button.title=S.requirements(s,id,key);
   actions.append(button);
  }
  content.append(selector,profile);

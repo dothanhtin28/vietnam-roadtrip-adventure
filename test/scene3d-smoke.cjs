@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'), fs=require('node:fs'), path=require('node:path'), vm=require('node:vm');
 const root=path.join(__dirname,'..','map');
 const c=vm.createContext({});
-for(const f of ['data.js','engine.js','cafe.js','hiker3d.js','scene3d.js'])vm.runInContext(fs.readFileSync(path.join(root,f),'utf8'),c);
+for(const f of ['data.js','engine.js','cafe.js','an-may.js','hiker3d.js','scene3d.js'])vm.runInContext(fs.readFileSync(path.join(root,f),'utf8'),c);
 const E=c.TripEngine, S=c.TripScene3D, fresh=E.fresh;
 const up=E.trip(2,3,'walk'),down=E.trip(3,2,'walk'),mid=up.distance/2;
 assert(Math.abs(up.distance-down.distance)<1e-6);
@@ -42,6 +42,18 @@ scene.render({route:ledge,d:4,camping:true,look:.5,clock:1260,seconds:2});
 assert(polygons>150);
 scene.render({route:E.profile(0,1),d:20,mode:'cart',moving:true,actualSpeed:3,seconds:3});
 const Rig=c.WindHiker, rig=Rig.create();
+const portrait=c.TripAnMay,photoTriangles=[];
+assert(fs.existsSync(path.join(root,'assets','an-may-face.webp')));
+const facePose=Rig.create().pose({dt:0});
+Rig.draw((vertices,_color,_light,_bias,material)=>{
+ if(material?.kind!=='anFace')return;
+ assert.equal(vertices.length,3);
+ assert.equal(material.uv.length,3);
+ assert(material.uv.flat().every(v=>v>=0&&v<portrait.textureSize));
+ check(...vertices.flat());photoTriangles.push(vertices);
+},v=>v,facePose,'walk',false,'anMay',{portrait:true});
+assert.equal(photoTriangles.length,portrait.triangles.length);
+assert(portrait.point(8,0).z>portrait.point(8,.7).z,'The nose must project in 3D');
 const cafe=c.TripCafe;
 for(const [index,[role,pickup]] of [['player',7.35],['guest',7.78]].entries()){
  const shot=cafe.sample(pickup+.001)[role],cup=cafe.cups[index],dx=cup.x-shot.x,dz=cup.z-shot.z;

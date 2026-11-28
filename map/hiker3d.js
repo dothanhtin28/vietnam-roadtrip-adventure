@@ -26,6 +26,11 @@ globalThis.WindHiker=(()=>{
   const twist=pose.twist*clamp(y/.65,0,1),x=p[0]*Math.cos(twist)+z*Math.sin(twist),forward=z*Math.cos(twist)-p[0]*Math.sin(twist);
   return [x*Math.cos(roll)+y*Math.sin(roll)+pose.hipShift,1.14+y*Math.cos(roll)-x*Math.sin(roll)+pose.bob,forward+y*pose.lean];
  }
+ function headPoint(p,pose,mode,scale){
+  const yaw=pose.faceYaw,nod=pose.lookUp;
+  const x=p[0]*scale,y=(p[1]-1.99)*scale-.19,z=(p[2]-.05)*scale;
+  return upperPoint([x*Math.cos(yaw)+z*Math.sin(yaw),2.18+y*Math.cos(nod)+z*Math.sin(nod),.05+z*Math.cos(yaw)-x*Math.sin(yaw)],pose,mode);
+ }
  function chain(root,goal,a,b,pole){
   const direction=unit(sub(goal,root)),reach=clamp(Math.hypot(...sub(goal,root)),Math.abs(a-b)+.001,a+b-.001);
   const bend=unit(sub(pole,times(direction,dot(direction,pole))));
@@ -40,7 +45,7 @@ globalThis.WindHiker=(()=>{
   }
   return arms;
  }
- function atTable(pose,{seat,seatTop,slide,scale,reach,rise,sip,cup}){
+ function atTable(pose,{seat,seatTop,slide,scale,reach,rise,sip,cup,guest=false}){
   const height=seatTop/scale+.12;
   const crouch=(1.10-height)*seat/(.52*.86);
   const legs=pose.legs.map(([hip,knee,ankle],i)=>{
@@ -53,13 +58,14 @@ globalThis.WindHiker=(()=>{
   const seated={...pose,crouch,legs,feet:pose.feet.map(pitch=>pitch*(1-seat)),lean:pose.lean*(1-seat)+.075*seat,
    lookUp:-.10*sip,poles:false,cafeReach:reach};
   if(cup){
-   const lips=upperPoint([0,2.065,.24],seated,'walk');
+   const lips=headPoint(guest?[0,2.078,.205]:[0,2.066,.190],seated,'walk',guest?1:1.12);
    seated.cafeHand=between(plus(cup,[.092,-.012,-.016]),plus(lips,[.092,-.077,.097]),rise);
   }
   return seated;
  }
- function draw(face,world,pose,mode,hurt=false,outfit,{clothing='trail',materials=false,closeup=false}={}){
+ function draw(face,world,pose,mode,hurt=false,outfit,{clothing='trail',materials=false,closeup=false,portrait=false}={}){
   const local=['woman','elder','child'].includes(outfit),hero=!outfit,an=outfit==='anMay',feminine=an||['woman','fern','plum','azure','gold'].includes(outfit);
+  const faceMesh=an&&portrait?globalThis.TripAnMay:null;
   const F={...fabric,...outfits[outfit],...(hero?TripData.clothing[clothing]?.colors:null)};
   const jacket=hurt?[174,78,60]:F.jacket;
   let joint='Spine';
@@ -134,6 +140,9 @@ globalThis.WindHiker=(()=>{
   loft([[0,1.875,.016,.153,.143],[0,1.928,.025,.170,.150],[0,1.972,.034,.139,.123]],F.scarf,10,upper);
   if(an){
    loft([[.12,1.37,.19,.075,.047],[.11,1.55,.19,.082,.048],[.04,1.86,.19,.074,.039]],F.scarf,8,upper);
+   limb(upper([-.13,1.89,.12]),upper([.085,1.82,.179]),.064,.057,F.scarf,10);
+   limb(upper([.12,1.875,.155]),upper([-.075,1.80,.186]),.052,.060,[121,52,66],10);
+   for(const y of [1.25,1.43,1.61])blob([-.016,y,.183],.019,.017,.010,[107,78,61],6,upper);
    blob([-.26,1.19,-.035],.15,.18,.094,[115,77,50],8,upper);
    limb(upper([.18,1.84,.13]),upper([-.26,1.28,.11]),.022,.027,[118,85,64],6);
   }
@@ -144,18 +153,42 @@ globalThis.WindHiker=(()=>{
   blob([0,1.79,-.145],.235,.135,.106,F.light,10,upper,.9);
   limb(upper([0,1.92,.025]),upper([0,2.045,.033]),.099,.112,F.skin,8);
   joint='Head';
-  const yaw=pose.faceYaw, hyaw=Math.sin(yaw), hcos=Math.cos(yaw), nod=pose.lookUp;
-  const head=p=>{
-   const scale=hero?1.12:outfit==='child'?1.13:1;
-   const x=p[0]*scale,y=(p[1]-1.99)*scale-.19,z=(p[2]-.05)*scale;
-   return upper([x*hcos+z*hyaw,2.18+y*Math.cos(nod)+z*Math.sin(nod),.05+z*hcos-x*hyaw]);
-  };
-  loft([[0,1.98,.041,.064,.068],[0,2.01,.057,.122,.126],[0,2.08,.052,.171,.167],[0,2.18,.040,.193,.179],[0,2.29,.025,.173,.164],[0,2.37,.018,.101,.105]],F.skin,12,head);
-  for(const x of [-.185,.185]){blob([x,2.14,.025],.047,.064,.037,F.skin,8,head);blob([x*1.14,2.14,.034],.012,.036,.020,F.shade,6,head,.92);}
+  const headScale=hero?1.12:outfit==='child'?1.13:1;
+  const head=p=>headPoint(p,pose,mode,headScale);
+  if(faceMesh){
+   loft([[0,1.992,.015,.045,.065],[0,2.04,-.018,.087,.082],[0,2.11,-.048,.129,.109],[0,2.21,-.066,.145,.108],[0,2.31,-.070,.115,.101]],F.skin,12,head);
+   for(const triangle of faceMesh.triangles){
+    face(triangle.map(vertex=>world(head(vertex.pos))),[192,141,115],1,0,{kind:'anFace',uv:triangle.map(vertex=>vertex.uv)},joint);
+   }
+  }else loft([[0,1.98,.041,.064,.068],[0,2.01,.057,.122,.126],[0,2.08,.052,.171,.167],[0,2.18,.040,.193,.179],[0,2.29,.025,.173,.164],[0,2.37,.018,.101,.105]],F.skin,12,head);
+  for(const side of [-1,1]){
+   if(an){
+    const x=side*.154;
+    blob([x,2.133,.012],.032,.049,.032,F.skin,8,head);
+    const hoop=Array.from({length:9},(_,i)=>head([side*.174,2.087+Math.sin(i*TAU/9)*.027,.033+Math.cos(i*TAU/9)*.019]));
+    for(const [i,p] of hoop.entries())limb(p,hoop[(i+1)%hoop.length],.004,.004,[186,148,79],5);
+   }else{
+    const x=side*.185;blob([x,2.14,.025],.047,.064,.037,F.skin,8,head);blob([x*1.14,2.14,.034],.012,.036,.020,F.shade,6,head,.92);
+   }
+  }
   // Side-swept, angular-soft black hair. The rear fall and fringe are distinct.
-  loft([[0,2.103,-.064,.155,.090],[0,2.17,-.040,.192,.125],[0,2.235,-.024,.202,.152],[0,2.328,.004,.182,.168],[.014,2.395,.015,.127,.127],[.039,2.425,.010,.048,.068]],F.hair,12,head);
-  blob([-.075,2.33,.118],.143,.071,.107,F.hair,10,head);
-  blob([.069,2.31,.122],.116,.048,.099,F.hair,8,head);
+  if(an){
+   loft([[0,2.092,-.091,.113,.071],[0,2.16,-.082,.152,.095],[0,2.25,-.064,.167,.129],
+    [-.008,2.343,-.026,.157,.143],[-.018,2.394,-.034,.099,.105]],F.hair,12,head);
+   limb(head([-.032,2.352,.121]),head([-.13,2.288,.089]),.052,.048,[65,45,36],10);
+   limb(head([-.134,2.30,.086]),head([-.169,2.169,.062]),.038,.014,F.hair,10);
+   limb(head([.033,2.341,.109]),head([.129,2.254,.091]),.044,.037,[59,41,34],10);
+   limb(head([.146,2.267,.080]),head([.169,2.13,.058]),.031,.012,F.hair,10);
+   blob([-.078,2.37,.108],.067,.020,.039,[110,89,76],10,head);
+   blob([.053,2.373,.119],.062,.020,.037,[105,85,74],10,head);
+   blob([-.078,2.374,.114],.057,.016,.033,[68,64,60],10,head);
+   blob([.053,2.377,.124],.052,.016,.032,[65,61,58],10,head);
+   limb(head([-.024,2.373,.131]),head([.008,2.375,.132]),.005,.005,[142,112,88],6);
+  }else{
+   loft([[0,2.103,-.064,.155,.090],[0,2.17,-.040,.192,.125],[0,2.235,-.024,.202,.152],[0,2.328,.004,.182,.168],[.014,2.395,.015,.127,.127],[.039,2.425,.010,.048,.068]],F.hair,12,head);
+   blob([-.075,2.33,.118],.143,.071,.107,F.hair,10,head);
+   blob([.069,2.31,.122],.116,.048,.099,F.hair,8,head);
+  }
   if(hero){
    const locks=[
     [[-.14,2.23,.105],[-.194,2.34,.117],[-.238,2.39,.102],.047],
@@ -183,11 +216,17 @@ globalThis.WindHiker=(()=>{
     }
    }
   }
-  if(feminine){
+  if(an){
+   blob([-.043,2.263,-.191],.119,.119,.088,F.hair,10,head);
+   const roots=[[-.095,2.29,-.206],[-.139,2.133,-.248],[-.161,2.02,-.185],[-.119,1.913,-.155],[-.170,1.81,-.122]].map(head);
+   for(let i=0;i<roots.length-1;i++)limb(roots[i],roots[i+1],.088-i*.016,.074-i*.017,F.hair,10);
+   limb(head([-.156,2.145,-.223]),head([-.194,1.951,-.14]),.041,.022,[64,44,36],8);
+  }else if(feminine){
    blob([0,2.18,-.157],.123,.109,.076,F.hair,10,head);
    limb(head([0,2.18,-.195]),upper([.09,1.83,-.255]),.071,.041,F.hair,8);
    blob([.01,2.15,-.22],.045,.021,.042,[183,94,73],8,head);
   }
+  if(!faceMesh){
   for(const sign of [-1,1]){
    const x=.071*sign, blink=pose.blink;
    blob([x,2.187,.195],hero?.032:.034,(hero?.024:.026)*blink,.010,F.white,hero?8:6,head);
@@ -201,6 +240,7 @@ globalThis.WindHiker=(()=>{
   blob([0,2.132,.212],.034,.041,.030,F.skin,8,head);
   limb(head([-.038,2.076,.175]),head([.006,2.062,.188]),.005,.006,[132,76,61],6);
   limb(head([.006,2.062,.188]),head([.043,2.080,.174]),.006,.004,[132,76,61],6);
+  }
   // Moss-green rucksack with a rounded sleeping roll, shoulder straps, a
   // closure flap, woven detail, buckles and a bottle in one side pocket.
   joint='Pack';
