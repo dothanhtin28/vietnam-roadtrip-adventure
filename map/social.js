@@ -78,6 +78,7 @@ globalThis.TripSocial=(()=>{
   greet:{label:'Chào hỏi',gain:10,minutes:10},
   chat:{label:'Trò chuyện',gain:7,minutes:18,min:10},
   meal:{label:'Ăn cùng · 10k',gain:12,minutes:35,min:10,cost:10,food:20,water:10},
+  cafe:{label:'Mời uống nước',gain:9,minutes:22,water:18},
   outing:{gain:14,minutes:65,min:15,cost:8,energy:-6},
   clip:{label:'Quay clip cùng',gain:9,minutes:30,min:22},
   flirt:{label:'Tán tỉnh',gain:3,minutes:12,min:17,affection:16},
@@ -229,6 +230,7 @@ globalThis.TripSocial=(()=>{
  const romanticKeys=new Set(['flirt','date','confess','discussOpen','proposal','wedding','planFamily','pauseFamily','private','later','breakup']);
  const otherRelationships=(s,id)=>Object.entries(s.social.contacts).filter(([key,person])=>key!==id&&person.relationship);
  function visible(s,id,key){
+  if(key==='cafe')return id==='an'&&D.places[s.at].id==='start';
   if(!romanticKeys.has(key))return true;
   if(!adultPartner(id))return false;
   const person=contact(s,id),{relationship,open,planFamily}=person;
@@ -349,6 +351,7 @@ globalThis.TripSocial=(()=>{
   }
   if(key==='greet')return name+' nói “'+creators[id].greeting+'”';
   if(key==='meal')return 'Ăn và trò chuyện cùng '+name+'. +20 no, +10 nước.';
+  if(key==='cafe')return 'An Mây đồng ý ngồi uống nước cùng anh. +9 thân thiết, +18 đủ nước.';
   if(key==='outing')return 'Đã đi chơi cùng '+name+'. Hai người thân hơn.';
   return name+' kể thêm về chuyến đi. Độ thân thiết +'+act.gain+'.';
  }

@@ -3,7 +3,7 @@ const fs = require('node:fs'), vm = require('node:vm'), path = require('node:pat
 const root = path.resolve(__dirname, '..', 'map');
 const code = f => fs.readFileSync(path.join(root,f),'utf8');
 const c = vm.createContext({});
-vm.runInContext(code('data.js'),c);vm.runInContext(code('engine.js'),c);vm.runInContext(code('social.js'),c);
+for(const file of ['data.js','engine.js','social.js','cafe.js'])vm.runInContext(code(file),c);
 const E=c.TripEngine, D=c.TripData, s=E.fresh();
 const newTraveler=E.fresh();
 assert.equal(newTraveler.wardrobe.active,'trail');
@@ -239,6 +239,12 @@ function social(label){
  const button=options.find(e=>e.textContent?.startsWith(label));
  assert(button,label);button.click();
 }
+const cafeState=E.fresh();cafeState.social=c.TripSocial.restore();
+assert(c.TripSocial.available(cafeState,'an','cafe'));
+assert.match(c.TripSocial.interact(cafeState,'an','cafe'),/ngồi uống nước/);
+assert.equal(cafeState.water,100);
+assert(!c.TripSocial.available(cafeState,'an','cafe'));
+assert(!c.TripSocial.visible(cafeState,'guest-1','cafe'));
 social('Chào hỏi');social('Trò chuyện');social('Ăn cùng');social('Quay clip');
 let saved=JSON.parse(saves.get('wind-trip-map-v1'));
 assert.equal(saved.money,35);
@@ -266,6 +272,14 @@ assert.equal(oldSocial.contacts.an.affection,0);
 assert.equal(oldSocial.contacts.an.dates,0);
 assert.equal(oldSocial.contacts.an.done.chat,1);
 assert.equal(oldSocial.contacts.an.relationship,null);
+saves.set('wind-trip-map-v1',JSON.stringify(E.fresh()));nodes.clear();
+vm.runInContext(code('map.js'),c);tick(3);
+social('Mời uống nước');tick(4);
+assert.equal(sceneFrame.action,'cafe');assert(sceneFrame.cafeSite);
+assert.equal(get('cafe-controls').hidden,false);
+hold('w',40);assert.equal(sceneFrame.d,0);
+get('skip-cafe').click();tick(3);
+assert.equal(sceneFrame.action,'');assert.equal(get('cafe-controls').hidden,true);
 const dating=E.fresh();dating.social=S.restore();
 assert.equal(S.interact(dating,'an','flirt'),'');
 assert.equal(S.visible(dating,'khoi','flirt'),false);

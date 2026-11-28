@@ -174,6 +174,8 @@ function attach(canvas){
  let angle=null,camera=null,cameraLook=null,lastFrame=null,actorYaw=null,actorPosition=null,yawVelocity=0,zoom=1,wheelAngle=0,wet=null,rain=null,heat=null,dark=null;
  let densityScale=1,frameAverage=.025,qualityCheck=null;
  const actor=WindHiker.create(),follower=WindHiker.create(Math.PI*.63);
+ const cafeGuest=WindHiker.create(Math.PI*.55);
+ let cafeGuestPrevious=null;
  const hikerMotion=globalThis.TrailHikerMotion?.create();
  const npcRoutes=new Map(),roadActors=new Map(),stopActors=new Map();
  let guestHits=[];
@@ -191,7 +193,7 @@ function attach(canvas){
  const heroImages=Object.fromEntries(['shell','canvas','leather','cordura'].map(kind=>[kind,image('assets/hiker-'+kind+'.webp')]));
  const heroPatterns={};
  let grassPattern,dirtPattern;
- const render=({route,d,mode='walk',moving=false,seconds=0,orbit=0,look=0,viewpoint=false,camping=false,pickup=null,hazard=null,damage=false,pets=[],companion,clothing='trail',clothingPreview=false,socialGuests=null,roadGuests=[],shoreVisitors=[],romanceGuest=null,talkGuest=null,detained=false,bathSite=null,offset=0,speed=0,actualSpeed=0,viewDirection=actualSpeed<0?-1:1,jump=null,action='',actionTime=0,actionDuration=8,steer=0,reduced=false,clock=450,weather=E.weather(clock)})=>{
+ const render=({route,d,mode='walk',moving=false,seconds=0,orbit=0,look=0,viewpoint=false,camping=false,pickup=null,hazard=null,damage=false,pets=[],companion,clothing='trail',clothingPreview=false,socialGuests=null,roadGuests=[],shoreVisitors=[],romanceGuest=null,talkGuest=null,detained=false,bathSite=null,cafeSite=false,offset=0,speed=0,actualSpeed=0,viewDirection=actualSpeed<0?-1:1,jump=null,action='',actionTime=0,actionDuration=8,steer=0,reduced=false,clock=450,weather=E.weather(clock)})=>{
   if(action||clothingPreview)mode='walk';
   guestHits=[];
   const frameGap=lastFrame===null?.033:seconds-lastFrame,dt=cap(frameGap,0,.08);lastFrame=seconds;
@@ -209,6 +211,19 @@ function attach(canvas){
   const direction=Math.atan2(b.x-a.x,b.z-a.z);
   const pos=E.roadPoint(route,d,offset);
   if(Math.abs(offset)>3.5)pos.h=Math.max(base.h-.2,land(pos.x,pos.z));
+  const cafe=cafeSite?globalThis.TripCafe:null,cafeScene=action==='cafe'&&cafe?cafe.sample(actionTime):null;
+  const cafePoint=(x,z,h=0)=>add(base,x*Math.cos(direction)+z*Math.sin(direction),h,z*Math.cos(direction)-x*Math.sin(direction));
+  const terraceCorners=cafe?[[-7.78,5.05],[-2.96,5.05],[-2.96,8.42],[-7.78,8.42]].map(([x,z])=>{
+   const corner=cafePoint(x,z);corner.h=land(corner.x,corner.z);return corner;
+  }):[];
+  const terraceY=cafe?Math.max(...terraceCorners.map(p=>p.h))+.07:0;
+  function cafePosition(step){
+   const point=cafePoint(step.x,step.z),blend=smooth(cap((step.z-4.38)/.86,0,1));
+   point.h=mix(land(point.x,point.z),terraceY,blend);
+   return point;
+  }
+  if(cafeScene)Object.assign(pos,cafePosition(cafeScene.player));
+  else if(cafeGuestPrevious){cafeGuestPrevious=null;cafeGuest.reset();}
   const shower=action==='shower',washing=shower||action==='bath';
   const washSite=shower?'shower':bathSite;
   const basin=washSite?E.roadPoint(route,d,shower?-5.1:7.4):null;
@@ -232,12 +247,13 @@ function attach(canvas){
   const gust=weather.kind==='wind'?1.85:.65+rain*.8;
   const angular=(old,want,alpha)=>old===null?want:old+Math.atan2(Math.sin(want-old),Math.cos(want-old))*alpha;
   const travelBearing=direction+(viewDirection<0?Math.PI:0);
-  const target=travelBearing+orbit+(clothingPreview?0:mode==='walk'?.32:mode==='cart'?.24:0);
+  const framing=cafeScene?.framing??0;
+  const target=mix(travelBearing+orbit+(clothingPreview?0:mode==='walk'?.32:mode==='cart'?.24:0),direction+.08,framing);
   angle=angular(angle,target,1-Math.exp(-dt*5.5));
   const facing=mode==='walk'&&(moving||steppingToWater)&&distance>.001?Math.atan2(dx,dz):travelBearing;
   const courting=action==='romance'&&socialGuests?.includes(romanceGuest);
   const approach=courting?smooth(cap(actionTime/.95,0,1))*smooth(cap((actionDuration-actionTime)/.7,0,1)):0;
-  const wantedYaw=courting?direction+.62*approach:facing+(mode==='walk'?0:steer*.31);
+  const wantedYaw=cafeScene?direction+cafeScene.player.yaw:courting?direction+.62*approach:facing+(mode==='walk'?0:steer*.31);
   let turnDelta=0;
   if(actorYaw===null)actorYaw=wantedYaw;
   else{
@@ -251,14 +267,16 @@ function attach(canvas){
    actorYaw+=turnDelta;
   }
   const heading=actorYaw,fx=Math.sin(angle),fz=Math.cos(angle),rx=fz,rz=-fx;
-  const follow=clothingPreview?4.9:viewpoint?-27:mode==='cart'?13:mode==='car'?10.1:mode==='walk'?8.65:8.6;
-  const want={x:pos.x-fx*follow+rx*.29,h:pos.h+(clothingPreview?2.32:viewpoint?11:mode==='cart'?4.25:mode==='car'?3.65:3.28),z:pos.z-fz*follow+rz*.29};
+  const follow=mix(clothingPreview?4.9:viewpoint?-27:mode==='cart'?13:mode==='car'?10.1:mode==='walk'?8.65:8.6,6.25,framing);
+  const focus=cafeScene?cafePoint(cafe.table.x,cafe.table.z-.42):pos;
+  const want={x:mix(pos.x,focus.x,framing)-fx*follow+rx*.29,h:mix(pos.h,terraceY,framing)+mix(clothingPreview?2.32:viewpoint?11:mode==='cart'?4.25:mode==='car'?3.65:3.28,3.06,framing),z:mix(pos.z,focus.z,framing)-fz*follow+rz*.29};
   want.h=Math.max(want.h,land(want.x,want.z)+1.8);
   if(!camera||Math.hypot(want.x-camera.x,want.z-camera.z)>24)camera=want;
   else{const a=1-Math.exp(-dt*12);camera={x:mix(camera.x,want.x,a),h:mix(camera.h,want.h,a*.82),z:mix(camera.z,want.z,a)};}
   zoom=mix(zoom,reduced?1:1-cap(Math.abs(actualSpeed)/100,0,.5)*.14,1-Math.exp(-dt*3));
   wheelAngle+=actualSpeed*dt/.42;
-  cameraLook=cameraLook===null?look:mix(cameraLook,look,1-Math.exp(-dt*9));
+  const lookTarget=mix(look,-.126,framing);
+  cameraLook=cameraLook===null?lookTarget:mix(cameraLook,lookTarget,1-Math.exp(-dt*9));
   const cam=camera,pitch=.08-cameraLook,cp=Math.cos(pitch),sp=Math.sin(pitch),focal=Math.min(W*.91,H*1.07)*zoom,horizon=H*.43;
   const skyShift=cameraLook*focal*.94;
   const bg=ctx.createLinearGradient(0,0,0,H);bg.addColorStop(0,'#5b9fae');bg.addColorStop(.38,'#b3d0c3');bg.addColorStop(.62,'#f3e8bb');bg.addColorStop(1,'#9eb389');ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
@@ -502,6 +520,52 @@ function attach(canvas){
    const top=q.map(v=>add(v,0,h,0));face(top,c,1.13,bias);
    for(let i=0;i<4;i++){const j=(i+1)%4;face([q[i],q[j],top[j],top[i]],c,[.79,.93,.70,.88][i],bias);}
   }
+  function cafeFloorPoint(x,z){const p=cafePoint(x,z);p.h=terraceY;return p;}
+  function cupAt(center,yaw,tilt,color){
+   const sn=Math.sin(yaw),cs=Math.cos(yaw),ct=Math.cos(tilt),st=Math.sin(tilt),half=cafe.cupHeight/2;
+   const ring=(radius,height)=>Array.from({length:12},(_,i)=>{
+    const a=i*TAU/12,x=Math.cos(a)*radius,z=Math.sin(a)*radius;
+    const depth=z*ct-height*st;
+    return add(center,x*cs+depth*sn,height*ct+z*st,depth*cs-x*sn);
+   });
+   const bottom=ring(.062,-half),rim=ring(.084,half),inside=ring(.067,half-.014);
+   for(let i=0;i<12;i++){
+    const j=(i+1)%12;
+    face([bottom[i],bottom[j],rim[j],rim[i]],color,.84+.19*Math.sin(i*TAU/12+.8));
+    face([rim[i],rim[j],inside[j],inside[i]],[235,222,194],1.05,-.015);
+   }
+   face(inside,[119,78,39],.85);
+  }
+  const cupColors=[[184,102,58],[111,150,132]];
+  if(cafe){
+   layer=1.37;
+   const stone=terraceCorners.map(p=>({...p,h:terraceY}));
+   face(stone,[156,142,112],1);
+   for(let i=0;i<4;i++)face([terraceCorners[i],terraceCorners[(i+1)%4],stone[(i+1)%4],stone[i]],[125,113,91],.88);
+   layer=1.38;
+   for(let row=0;row<4;row++)for(let col=0;col<6;col++){
+    const x=-7.71+col*.796,z=5.10+row*.81;
+    const corners=[[x,z],[x+.775,z],[x+.775,z+.788],[x,z+.788]].map(([u,v])=>add(cafeFloorPoint(u,v),0,.012,0));
+    face(corners,[166,153,124],.89+rand(row*11+col)*.13,-.02);
+   }
+   layer=2;
+   const table=cafeFloorPoint(cafe.table.x,cafe.table.z),wood=[136,90,55],frame=[92,64,49];
+   const tabletop=[175,123,75];
+   box(table,1.94,.105,1.10,direction,tabletop,cafe.table.height-.105);
+   for(const x of [-.77,.77])for(const z of [-.40,.40])box(cafeFloorPoint(cafe.table.x+x,cafe.table.z+z),.102,.89,.10,direction,wood);
+   for(const [i,{x,z,yaw}] of cafe.seats.entries()){
+    const chair=cafeFloorPoint(x,z),heading=direction+yaw;
+    const chairPoint=(side,ahead)=>add(chair,side*Math.cos(heading)+ahead*Math.sin(heading),0,ahead*Math.cos(heading)-side*Math.sin(heading));
+    box(chair,.55,.075,.50,heading,wood,cafe.seatTop-.075);
+    for(const side of [-.21,.21]){
+     box(chairPoint(side,.19),.057,cafe.seatTop,.06,heading,frame);
+     box(chairPoint(side,-.215),.062,1.02,.065,heading,frame);
+    }
+    box(chairPoint(0,-.215),.49,.19,.06,heading,wood,.78);
+    const shot=i?cafeScene?.guest:cafeScene?.player;
+    if(!shot?.held){const cup=cafe.cups[i];cupAt(add(cafeFloorPoint(cup.x,cup.z),0,cup.y,0),heading,0,cupColors[i]);}
+   }
+  }
   if(basin&&!shower){
    const radii=washSite==='lake'?[4.4,6.4]:washSite==='pond'?[3.3,3.75]:[2.25,6.1];
    const c=Math.cos(direction),s=Math.sin(direction);
@@ -703,7 +767,29 @@ function attach(canvas){
     }
    }
   }
-  if(mode==='car'){
+  if(cafeScene){
+   function perform(shot,p,yaw,rig,pathDistance,rotation,index){
+    const scale=shot.scale,c=Math.cos(yaw),s=Math.sin(yaw),world=([x,y,z])=>add(p,(x*c+z*s)*scale,y*scale,(z*c-x*s)*scale);
+    const walk=shot.walking&&pathDistance>.002;
+    let pose=rig.pose({moving:walk,distance:walk?pathDistance:0,actualSpeed:walk&&dt?pathDistance/dt:0,scale,turnDelta:rotation,dt,seconds,reduced});
+    if(shot.seat>0||shot.reach>0){
+     const cup=cafe.cups[index],point=cafeFloorPoint(cup.x,cup.z),dx=point.x-p.x,dz=point.z-p.z;
+     const local=[(dx*c-dz*s)/scale,(point.h+cup.y-p.h)/scale,(dx*s+dz*c)/scale];
+     pose=WindHiker.atTable(pose,{...shot,seatTop:cafe.seatTop,cup:local});
+    }
+    WindHiker.draw((points,color,light)=>face(points,color,light,-.035,null,null,1,true),world,pose,'walk',false,index?'anMay':undefined,{clothing,closeup:true});
+    if(shot.held){
+     const wrist=WindHiker.armPoints(pose)[1][2],center=world([wrist[0]-.092,wrist[1]+.012,wrist[2]+.016]);
+     cupAt(center,yaw,shot.sip*.49,cupColors[index]);
+    }
+   }
+   const guestPos=cafePosition(cafeScene.guest),guestYaw=direction+cafeScene.guest.yaw;
+   const guestDistance=cafeGuestPrevious?Math.hypot(guestPos.x-cafeGuestPrevious.x,guestPos.z-cafeGuestPrevious.z):0;
+   const guestTurn=cafeGuestPrevious?angular(cafeGuestPrevious.yaw,guestYaw,1)-cafeGuestPrevious.yaw:0;
+   cafeGuestPrevious={...guestPos,yaw:guestYaw};
+   perform(cafeScene.guest,guestPos,guestYaw,cafeGuest,guestDistance,guestTurn,1);
+   perform(cafeScene.player,pos,heading,actor,distance,turnDelta,0);
+  }else if(mode==='car'){
    for(const x of [-1.21,1.21])for(const z of [-1.29,1.29])wheel(shift(pos,x,.40,z),.43,.24,heading);
    box(pos,2.55,1.0,4.1,heading,[107,136,124],.32,-1.3);
    box(shift(pos,0,0,-.2),2.15,.7,2.1,heading,[115,160,165],1.25,-1.4);
@@ -825,6 +911,7 @@ function attach(canvas){
    const speaking=Math.floor(seconds/4)%socialGuests.length;
    const sn=Math.sin(direction),cs=Math.cos(direction);
    for(const [i,id] of socialGuests.entries()){
+    if(id==='an'&&cafeScene)continue;
     const responding=courting&&id===romanceGuest,task=society.life(id,clock);
     const nearGuest=responding?approach:0;
     const seed=guestSeeds.get(id)??0;
@@ -837,7 +924,8 @@ function attach(canvas){
     const patrolAhead=7.35+4.15*Math.floor(i/2)+pace*2.7*Math.sin(walk*.64);
     const side=mix(mix(patrolSide,-6.6+i*.95,gathering),1.95,nearGuest);
     const ahead=mix(mix(patrolAhead,10.3+i*.78,gathering),2.75,nearGuest);
-    const p=add(base,side*cs+ahead*sn,0,ahead*cs-side*sn);
+    const p=cafe&&!responding?(id==='an'?cafePoint(cafe.guestStart[0]+.24*Math.sin(walk),cafe.guestStart[1]+.31*Math.sin(walk*.67)):
+     cafePoint(3.9+i*.82+.66*Math.sin(walk),11.6+i*2.3+1.1*Math.sin(walk*.64))):add(base,side*cs+ahead*sn,0,ahead*cs-side*sn);
     let walker=stopActors.get(id);
     if(!walker||Math.hypot(walker.x-p.x,walker.z-p.z)>27){walker={x:p.x,z:p.z,phase:rand(seed)*TAU,weight:0};stopActors.set(id,walker);}
     const gap=Math.hypot(p.x-walker.x,p.z-walker.z),step=Math.min(gap,dt*(responding?1.32:.94));
@@ -983,7 +1071,7 @@ function attach(canvas){
  }
  return {render,hitGuest,nearbyGuests:()=>guestHits.filter(hit=>hit.canTalk).sort((a,b)=>a.proximity-b.proximity),reset:()=>{
   angle=null;camera=null;cameraLook=null;actorYaw=null;actorPosition=null;yawVelocity=0;lastFrame=null;qualityCheck=null;wet=null;rain=null;heat=null;dark=null;zoom=1;wheelAngle=0;
-  guestHits=[];roadActors.clear();stopActors.clear();actor.reset();follower.reset();hikerMotion?.reset();
+  guestHits=[];roadActors.clear();stopActors.clear();cafeGuestPrevious=null;cafeGuest.reset();actor.reset();follower.reset();hikerMotion?.reset();
  }};
 }
 return {attach,land,stepGuest};

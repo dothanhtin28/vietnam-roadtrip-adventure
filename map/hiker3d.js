@@ -16,12 +16,50 @@ globalThis.WindHiker=(()=>{
   azure:{jacket:[63,104,143],light:[102,146,179],green:[127,77,75],greenDark:[81,55,55]},
   gold:{jacket:[151,127,60],light:[185,159,99],green:[86,104,83],greenDark:[55,74,60]},
   woman:{jacket:[138,67,78],light:[188,116,122],pants:[61,79,90],cuff:[110,59,72],scarf:[170,124,76]},
+  anMay:{jacket:[222,208,181],light:[243,226,199],pants:[113,64,70],pantsEdge:[89,53,58],cuff:[190,171,148],scarf:[98,38,52],shoe:[83,54,42],hair:[51,36,31]},
   elder:{jacket:[77,100,107],light:[107,128,130],pants:[75,76,70],hair:[171,169,157],scarf:[129,125,109]},
   child:{jacket:[216,148,64],light:[242,183,87],pants:[62,92,110],cuff:[160,103,53]}
  };
  const rings=Array.from({length:15},(_,n)=>Array.from({length:n},(_,i)=>[Math.cos(i*TAU/n),Math.sin(i*TAU/n)]));
+ function upperPoint(p,pose,mode){
+  const y=p[1]-pose.crouch*.52*.86-1.14,z=p[2]+(mode==='walk'?0:.12),roll=pose.roll;
+  const twist=pose.twist*clamp(y/.65,0,1),x=p[0]*Math.cos(twist)+z*Math.sin(twist),forward=z*Math.cos(twist)-p[0]*Math.sin(twist);
+  return [x*Math.cos(roll)+y*Math.sin(roll)+pose.hipShift,1.14+y*Math.cos(roll)-x*Math.sin(roll)+pose.bob,forward+y*pose.lean];
+ }
+ function chain(root,goal,a,b,pole){
+  const direction=unit(sub(goal,root)),reach=clamp(Math.hypot(...sub(goal,root)),Math.abs(a-b)+.001,a+b-.001);
+  const bend=unit(sub(pole,times(direction,dot(direction,pole))));
+  const along=(a*a-b*b+reach*reach)/(2*reach);
+  return [plus(plus(root,times(direction,along)),times(bend,Math.sqrt(Math.max(0,a*a-along*along)))),plus(root,times(direction,reach))];
+ }
+ function armPoints(pose,mode='walk'){
+  const arms=pose.arms.map(arm=>arm.map(p=>upperPoint(p,pose,mode)));
+  if(pose.cafeHand){
+   const [shoulder,,wrist]=arms[1],target=between(wrist,pose.cafeHand,pose.cafeReach);
+   arms[1]=[shoulder,...chain(shoulder,target,.43,.40,[.75,-1,0])];
+  }
+  return arms;
+ }
+ function atTable(pose,{seat,seatTop,slide,scale,reach,rise,sip,cup}){
+  const height=seatTop/scale+.12;
+  const crouch=(1.10-height)*seat/(.52*.86);
+  const legs=pose.legs.map(([hip,knee,ankle],i)=>{
+   const side=i?1:-1;
+   const root=[hip[0],hip[1]-(1.10-height)*seat,hip[2]-.06*seat];
+   const foot=between(ankle,[side*.156,.123,side*.038+slide/scale],seat);
+   const [bent,planted]=chain(root,foot,.52,.51,[0,.13,1]);
+   return [root,between(knee,bent,seat),planted];
+  });
+  const seated={...pose,crouch,legs,feet:pose.feet.map(pitch=>pitch*(1-seat)),lean:pose.lean*(1-seat)+.075*seat,
+   lookUp:-.10*sip,poles:false,cafeReach:reach};
+  if(cup){
+   const lips=upperPoint([0,2.065,.24],seated,'walk');
+   seated.cafeHand=between(plus(cup,[.092,-.012,-.016]),plus(lips,[.092,-.077,.097]),rise);
+  }
+  return seated;
+ }
  function draw(face,world,pose,mode,hurt=false,outfit,{clothing='trail',materials=false,closeup=false}={}){
-  const local=['woman','elder','child'].includes(outfit),hero=!outfit,feminine=['woman','fern','plum','azure','gold'].includes(outfit);
+  const local=['woman','elder','child'].includes(outfit),hero=!outfit,an=outfit==='anMay',feminine=an||['woman','fern','plum','azure','gold'].includes(outfit);
   const F={...fabric,...outfits[outfit],...(hero?TripData.clothing[clothing]?.colors:null)};
   const jacket=hurt?[174,78,60]:F.jacket;
   let joint='Spine';
@@ -29,12 +67,6 @@ globalThis.WindHiker=(()=>{
    [jacket,'shell'],[F.cuff,'shell'],[F.light,'shell'],[F.scarf,'shell'],
    [F.pants,'canvas'],[F.pantsEdge,'canvas'],[F.shoe,'leather'],[F.greenDark,'cordura'],[F.green,'cordura']
   ]):null;
-  const tilt=pose.lean, slant=(p)=>{
-   const y=p[1]-1.14,roll=pose.roll,twist=pose.twist*clamp(y/.65,0,1);
-   const x=p[0]*Math.cos(twist)+p[2]*Math.sin(twist);
-   const z=p[2]*Math.cos(twist)-p[0]*Math.sin(twist);
-   return [x*Math.cos(roll)+y*Math.sin(roll)+pose.hipShift,1.14+y*Math.cos(roll)-x*Math.sin(roll)+pose.bob,z+y*tilt];
-  };
   function emit(q,c,darken=1,normal=null){
    const n=normal??unit(cross(sub(q[1],q[0]),sub(q[2],q[0])));
    const lit=(hero?.73:.70)+Math.max(0,dot(n,sun))*.36+Math.max(0,n[1])*.08;
@@ -78,8 +110,7 @@ globalThis.WindHiker=(()=>{
    }
    emit([...row[0]].reverse(),c,1,times(axis,-1));emit(row.at(-1),c,1,axis);
   }
-  const sitting=pose.actions.rest, pedal=mode==='walk'?0:1, up=1-pose.crouch*.52;
-  const upper=p=>slant([p[0],p[1]-(1-up)*.86,p[2]+pedal*.12]);
+  const sitting=pose.actions.rest,upper=p=>upperPoint(p,pose,mode);
   if(sitting>.58){
    const floor=[0,.056,-.13],seat=[0,.55,-.13];
    for(const side of [-1,1]){
@@ -101,6 +132,11 @@ globalThis.WindHiker=(()=>{
   }else limb(upper([0,1.15,.179]),upper([0,1.91,.158]),.014,.013,F.trim,6);
   blob([.155,1.61,.180],.072,.075,.029,F.light,6,upper);
   loft([[0,1.875,.016,.153,.143],[0,1.928,.025,.170,.150],[0,1.972,.034,.139,.123]],F.scarf,10,upper);
+  if(an){
+   loft([[.12,1.37,.19,.075,.047],[.11,1.55,.19,.082,.048],[.04,1.86,.19,.074,.039]],F.scarf,8,upper);
+   blob([-.26,1.19,-.035],.15,.18,.094,[115,77,50],8,upper);
+   limb(upper([.18,1.84,.13]),upper([-.26,1.28,.11]),.022,.027,[118,85,64],6);
+  }
   if(hero){
    limb(upper([-.126,1.938,.088]),upper([.123,1.854,.167]),.047,.037,F.scarf,9);
    limb(upper([.104,1.899,.105]),upper([-.097,1.864,.166]),.039,.035,F.scarf,9);
@@ -168,7 +204,7 @@ globalThis.WindHiker=(()=>{
   // Moss-green rucksack with a rounded sleeping roll, shoulder straps, a
   // closure flap, woven detail, buckles and a bottle in one side pocket.
   joint='Pack';
-  if(!local&&pose.washing<.25){
+  if(!local&&!an&&pose.washing<.25){
   const pack=p=>upper([p[0]+pose.pack*(p[1]-1.1)*.08,p[1]+pose.pack*.013,p[2]+pose.pack*.032]);
   loft([[0,1.07,-.251,.153,.092],[0,1.13,-.303,.233,.153],[0,1.37,-.324,.267,.175],[0,1.62,-.322,.259,.164],[0,1.77,-.294,.221,.131],[0,1.83,-.258,.151,.084]],F.greenDark,12,pack);
   loft([[0,1.24,-.426,.123,.057],[0,1.30,-.447,.203,.088],[0,1.47,-.448,.207,.077],[0,1.55,-.420,.170,.053]],F.green,10,pack);
@@ -204,13 +240,22 @@ globalThis.WindHiker=(()=>{
   loft([[.264,1.36,-.335,.058,.062],[.264,1.48,-.335,.063,.063],[.260,1.53,-.335,.054,.059],[.260,1.55,-.335,.037,.043]],F.bottle,8,pack);
   blob([.26,1.56,-.335],.055,.029,.054,F.metal,8,pack);
   }
+  if(an){
+   const left=pose.legs[0],right=pose.legs[1];
+   const pelvis=between(left[0],right[0],.5),knees=between(left[1],right[1],.5),ankles=between(left[2],right[2],.5);
+   const hem=between(knees,ankles,.54);
+   loft([[hem[0],hem[1],hem[2],.28,.19],[knees[0],knees[1],knees[2],.28,.18],
+    [pelvis[0],pelvis[1]+.07,pelvis[2],.25,.145]],F.pants,12);
+  }
   for(const side of [-1,1]){
    const index=side===1?1:0;
    const [hip,knee,ankle]=pose.legs[index];
    const sideName=index?'Right':'Left';
-   joint=sideName+'Thigh';limb(hip,knee,.150,.118,F.pants,9);
-   joint=sideName+'Shin';limb(knee,ankle,.116,.079,F.pants,9);
-   blob(knee,.118,.131,.113,hero?F.pants:F.pantsEdge,8,null,.95);
+   if(!an){
+    joint=sideName+'Thigh';limb(hip,knee,.150,.118,F.pants,9);
+    joint=sideName+'Shin';limb(knee,ankle,.116,.079,F.pants,9);
+    blob(knee,.118,.131,.113,hero?F.pants:F.pantsEdge,8,null,.95);
+   }else limb(between(knee,ankle,.46),ankle,.071,.057,F.skin,8);
    if(hero){
     joint=sideName+'Thigh';
     const pocket=plus(between(hip,knee,.37),[side*.12,0,.012]);
@@ -227,7 +272,7 @@ globalThis.WindHiker=(()=>{
    if(hero)loft([[x,y+.174,z,.080,.085],[x,y+.215,z,.076,.081]],F.sole,9,rotateBoot);
    if(!local)for(let l=0;l<(hero?4:3);l++)limb(rotateBoot([x-.06,y+.049+l*.023,z+.128-l*.017]),rotateBoot([x+.06,y+.058+l*.023,z+.119-l*.017]),.010,.011,F.trim,6);
   }
-  const arms=pose.arms.map(a=>a.map(upper));
+  const arms=armPoints(pose,mode);
   arms.forEach(([shoulder,elbow,hand],i)=>{
    joint=(i?'Right':'Left')+'UpperArm';
    blob(shoulder,.142,.166,.147,jacket,8);
@@ -242,6 +287,9 @@ globalThis.WindHiker=(()=>{
      limb(between(elbow,hand,.84),between(elbow,hand,.94),.067,.065,F.sole,8);
      blob(plus(between(elbow,hand,.89),[-.065,.007,0]),.024,.030,.032,F.metal,8);
     }
+   }else if(an){
+    const cuff=between(elbow,hand,.78);
+    limb(elbow,cuff,.104,.071,jacket,9);limb(cuff,hand,.068,.058,F.skin,8);
    }else{
     limb(elbow,hand,.105,.069,jacket,9);
     limb(between(elbow,hand,.81),hand,.071,.072,F.cuff,8);
@@ -422,5 +470,5 @@ globalThis.WindHiker=(()=>{
    previousFeet=null;settle=null;wasWalking=false;lastJump=null;landing=1;pivot=0;pivotPhase=0;
   }};
  }
- return {create,draw};
+ return {create,draw,armPoints,atTable};
 })();

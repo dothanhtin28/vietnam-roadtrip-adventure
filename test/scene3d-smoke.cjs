@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'), fs=require('node:fs'), path=require('node:path'), vm=require('node:vm');
 const root=path.join(__dirname,'..','map');
 const c=vm.createContext({});
-for(const f of ['data.js','engine.js','hiker3d.js','scene3d.js'])vm.runInContext(fs.readFileSync(path.join(root,f),'utf8'),c);
+for(const f of ['data.js','engine.js','cafe.js','hiker3d.js','scene3d.js'])vm.runInContext(fs.readFileSync(path.join(root,f),'utf8'),c);
 const E=c.TripEngine, S=c.TripScene3D, fresh=E.fresh;
 const up=E.trip(2,3,'walk'),down=E.trip(3,2,'walk'),mid=up.distance/2;
 assert(Math.abs(up.distance-down.distance)<1e-6);
@@ -42,6 +42,19 @@ scene.render({route:ledge,d:4,camping:true,look:.5,clock:1260,seconds:2});
 assert(polygons>150);
 scene.render({route:E.profile(0,1),d:20,mode:'cart',moving:true,actualSpeed:3,seconds:3});
 const Rig=c.WindHiker, rig=Rig.create();
+const cafe=c.TripCafe;
+for(const [index,[role,pickup]] of [['player',7.35],['guest',7.78]].entries()){
+ const shot=cafe.sample(pickup+.001)[role],cup=cafe.cups[index],dx=cup.x-shot.x,dz=cup.z-shot.z;
+ const cos=Math.cos(shot.yaw),sin=Math.sin(shot.yaw);
+ const local=[(dx*cos-dz*sin)/shot.scale,cup.y/shot.scale,(dx*sin+dz*cos)/shot.scale];
+ const neutral=Rig.create().pose({dt:0}),seated=Rig.atTable(neutral,{...shot,seatTop:cafe.seatTop,cup:local});
+ const palm=Rig.armPoints(seated)[1][2];
+ assert(shot.held&&shot.seat>.99);
+ assert(seated.legs[0][0][1]<neutral.legs[0][0][1]-.4);
+ assert(Math.abs(seated.legs[1][2][2]*shot.scale-shot.slide-neutral.legs[1][2][2]*shot.scale)<.005);
+ assert(Math.hypot(palm[0]-.092-local[0],palm[1]+.012-local[1],palm[2]+.016-local[2])<.025,'The cup should stay at the same position on pickup');
+ assert(!cafe.sample(11)[role].held);
+}
 const asset=vm.createContext({});
 vm.runInContext(fs.readFileSync(path.join(root,'assets','hiker-rig.js'),'utf8'),asset);
 const rigBinary=Buffer.from(asset.TrailHikerGLB,'base64');
@@ -110,5 +123,9 @@ assert.equal(S.stepGuest(10,40,1.2,0),10);
 scene.reset();
 scene.render({route:E.profile(0,8),d:450,roadGuests:commuters,clock:afternoon,seconds:6.2});
 scene.render({route:E.profile(0,8),d:450,roadGuests:commuters,clock:afternoon+.6,seconds:6.3});
+scene.reset();
+for(const actionTime of [0,2.6,5.8,7.8,8.6,10.4,12.1,15.8,17.3]){
+ scene.render({route:E.profile(0,1),d:0,cafeSite:true,action:'cafe',actionTime,seconds:20+actionTime});
+}
 
 console.log('OK: 3D geometry and all vehicle modes; uphill/downhill, hunger, thirst, energy, health, damage and ETA.');

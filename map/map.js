@@ -188,7 +188,7 @@ function lookAtRiver(){
 const canvas=$('canvas3d');
 function drivingKey(e){return inputs[e.key.length===1?e.key.toLowerCase():e.key];}
 window.addEventListener('keydown',e=>{
- if($('phone-dialog').open||$('guest-dialog').open||e.ctrlKey||e.metaKey||e.altKey||e.target?.closest?.('input,textarea,select,[contenteditable]'))return;
+ if($('phone-dialog').open||$('guest-dialog').open||activity?.kind==='cafe'||e.ctrlKey||e.metaKey||e.altKey||e.target?.closest?.('input,textarea,select,[contenteditable]'))return;
  const key=e.key.toLowerCase();
  if(key==='p'&&!e.repeat){e.preventDefault();openPhone();return;}
  if(!in3d)return;
@@ -272,7 +272,7 @@ function drawScene(ms){
  const dot=$('mini-marker');dot.setAttribute('cx',p.x);dot.setAttribute('cy',p.z);
  const clock=gameClock(),minute=Math.floor(clock);
  if(minute!==travelerMinute){travelerMinute=minute;roadGuests=S.travelAt(minute);}
- scene.render({route,d,mode:activeMode(),moving:motion,clothing:s.wardrobe.active,clothingPreview,socialGuests:socialScene,roadGuests,talkGuest:roadTalk,shoreVisitors,detained:Boolean(s.social.detained),bathSite:t?null:places[s.at].bath,offset:aside,speed:speedPose,actualSpeed,viewDirection:t?.facing,jump:jump?.phase??null,steer:steerPose,seconds:ms/1000,orbit,look,viewpoint,camping:s.campAt===s.at,pickup:t?.pickup,reduced,clock,weather:E.weather(clock),
+ scene.render({route,d,mode:activeMode(),moving:motion,clothing:s.wardrobe.active,clothingPreview,socialGuests:socialScene,roadGuests,talkGuest:roadTalk,shoreVisitors,detained:Boolean(s.social.detained),bathSite:t?null:places[s.at].bath,cafeSite:!t&&s.at===0,offset:aside,speed:speedPose,actualSpeed,viewDirection:t?.facing,jump:jump?.phase??null,steer:steerPose,seconds:ms/1000,orbit,look,viewpoint,camping:s.campAt===s.at,pickup:t?.pickup,reduced,clock,weather:E.weather(clock),
   action:cast?'fish':activity&&ms<activity.until?activity.kind:'',actionTime:cast?(ms-cast.start)/1000:activity?(ms-activity.at)/1000:0,actionDuration:activity?(activity.until-activity.at)/1000:0,romanceGuest:ms<(activity?.until??0)?activity.guest:null,hazard:t?.plan.hazards[t.nextHazard],damage:ms<hit,pets:Object.keys(s.pets).filter(k=>s.pets[k]===2),companion:companions[s.companion]?.outfit});
  renderNearbyGuests();
 }
@@ -512,14 +512,14 @@ function socialButton(text,click,disabled=false){
 }
 function renderNearbyGuests(){
  const nearby=$('nearby-guests');
- const people=$('private-scene').hidden?(scene?.nearbyGuests?.()??[]).slice(0,4):[];
+ const people=$('private-scene').hidden&&activity?.kind!=='cafe'?(scene?.nearbyGuests?.()??[]).slice(0,4):[];
  const stamp=people.map(person=>person.id+Number(person.road)).join('/');
  if(stamp===nearbySignature)return;
  nearbySignature=stamp;nearby.hidden=!people.length;
  nearby.replaceChildren(dom('strong','Trò chuyện với'),...people.map(person=>socialButton(person.name,()=>openGuest(person))));
 }
 function openGuest(person){
- if(!in3d||cast||s.social.detained)return;
+ if(!in3d||cast||activity?.kind==='cafe'||s.social.detained)return;
  const {id,road}=person;
  if(!person.canTalk){say('Tiến lại gần '+person.name+' để trò chuyện.');return;}
  if(road){
@@ -567,6 +567,10 @@ function renderSocial(local){
    clearDrive();if(!in3d&&scene)setView(true);
    $('private-scene').hidden=false;
   }
+  if(animation==='cafe'){
+   clearDrive();if(!in3d)setView(true);
+   clothingPreview=false;viewpoint=false;orbit=0;look=0;
+  }
   socialResponse=message;say(message);if(animation)animate(animation,duration,guest);save();render();
  }
  if(s.social.detained){
@@ -598,8 +602,9 @@ function renderSocial(local){
   if(!S.visible(s,id,key))continue;
   const label=key==='outing'?spot.outing+' · '+details.cost+'k':key==='breakup'&&person.relationship==='married'?'Ly hôn':details.label;
   const romance=['flirt','date','confess','proposal','wedding'].includes(key);
-  const animation=key==='private'?'private':romance?'romance':key==='clip'?'photo':key==='meal'?'meal':null;
-  const button=socialButton(label,()=>finish(S.interact(s,id,key),animation,key==='private'?3.9:romance?3.5:2.4,romance?id:null),!S.available(s,id,key,spot));
+  const animation=key==='cafe'&&scene?'cafe':key==='private'?'private':romance?'romance':key==='clip'?'photo':key==='meal'?'meal':null;
+  const seconds=animation==='cafe'?TripCafe.duration:key==='private'?3.9:romance?3.5:2.4;
+  const button=socialButton(label,()=>finish(S.interact(s,id,key),animation,seconds,romance?id:null),activity?.kind==='cafe'||!S.available(s,id,key,spot));
   button.title=S.requirements(s,id,key);
   actions.append(button);
  }
@@ -607,7 +612,7 @@ function renderSocial(local){
  if(S.visible(s,id,'private'))content.append(dom('p',creator.name+' muốn dành thời gian riêng tư cùng anh. Anh muốn ở lại không?'));
  else if(person.planFamily)content.append(dom('p','Hai người đang mong có em bé.'));
  content.append(actions);
- if(S.conflict(s,spot)){
+ if(activity?.kind!=='cafe'&&S.conflict(s,spot)){
   const incident=dom('div'),choices=dom('div');incident.className='social-incident';choices.className='social-actions';
   incident.append(dom('p','Hai khách cãi nhau vì chen hàng. Anh muốn xử lý thế nào?'));
   choices.append(socialButton('Can ngăn',()=>finish(S.resolve(s,'calm'))),
@@ -737,8 +742,10 @@ function render(){
  $('party').hidden=!party.length;$('party').textContent=party.length?'Đi cùng '+party.join(' · '):'';
  $('message').textContent=showText;marker.textContent=petIcons||modes[activeMode()].icon;marker.title=modes[activeMode()].name;
  pinState();$('actions').replaceChildren();trailGuide();renderWardrobe(local);renderSocial(local);renderFamily();renderContacts();
+ $('cafe-controls').hidden=activity?.kind!=='cafe';
  if(travel){route(travel.plan,travel.d);supplyActions();return;}
  position(...coords(places[s.at]));
+ if(activity?.kind==='cafe'){route(null);return;}
  if(s.social.detained){route(null);return;}
  if(cast){route(null);action('Giật cần',catchNow);return;}
  if(selected>=7)action('Đối chiếu trên bản đồ thật',()=>setView(false,true,selected));
@@ -810,12 +817,18 @@ function render(){
  for(const id of s.owned)if(id!==s.mode)action('Đổi sang '+modes[id].name.toLowerCase(),()=>{E.setVehicle(s,id);save();render();});
  if(E.needsRescue(s))action('Gọi hỗ trợ đường xa',()=>{if(E.rescue(s)){say('Được tiếp tế đủ đi bộ tới trạm gần nhất. Mất hai giờ.');save();render();}});
 }
+function finishCafe(){
+ if(activity?.kind!=='cafe')return;
+ activity=null;clearDrive();render();
+}
+$('skip-cafe').onclick=finishCafe;
 function loop(ms){
+ if(activity?.kind==='cafe'&&ms>=activity.until)finishCafe();
  const elapsed=Math.max(0,(ms-(last||ms))/1000),dt=Math.min(.075,elapsed);last=ms;
  if(auto&&belowAutoThreshold()){setAuto(false);walkVelocity=0;steerPose=0;say('Đã dừng tự đi: có chỉ số dưới 30%. Dùng đồ tiếp tế trong túi.');}
  const manual=Number(pressing('forward'))-Number(pressing('back'));
  const privateScene=ms<(activity?.until??0)&&activity.kind==='private';
- const busy=privateScene||ms<(activity?.until??0)&&(activity.kind==='bath'||activity.kind==='shower');
+ const busy=privateScene||activity?.kind==='cafe'||ms<(activity?.until??0)&&(activity.kind==='bath'||activity.kind==='shower');
  if($('private-scene').hidden===privateScene)$('private-scene').hidden=!privateScene;
  const drive=in3d&&!cast&&!busy&&!phone.open&&!$('guest-dialog').open?(manual||(auto?(travel?.direction??(s.at===places.length-1?-1:1)):0)):0;
  motion=false;actualSpeed=0;speedKmh=0;
