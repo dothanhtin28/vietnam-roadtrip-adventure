@@ -61,6 +61,39 @@ function land(x,z){
  const ridgeCut=ridge?Math.min(valley,Math.max(12,p.height-8-Math.max(0,p.dist-2)*1.55+weathering)):valley;
  return mix(rolling,mix(ridgeCut,p.height-.31,shoulder),canyon);
 }
+const campSites=new WeakMap();
+function campSite(route){
+ if(campSites.has(route))return campSites.get(route);
+ let best;
+ for(const d of [6.5,8.5,11,14])for(const side of [1,-1]){
+  const road=E.sample(route,d),a=E.sample(route,d-2),b=E.sample(route,d+2);
+  const yaw=Math.atan2(b.x-a.x,b.z-a.z),sn=Math.sin(yaw),cs=Math.cos(yaw);
+  const edge=roadEdge(nearest(road.x,road.z).distance)+.12;
+  const point=(x,y,z)=>add(road,side*x*cs+z*sn,y, z*cs-side*x*sn);
+  const bounds=[[-.20,-2.65],[3.72,-2.65],[3.72,3.5],[-.20,3.5]];
+  const heights=bounds.map(([x,z])=>point(edge+x,0,z)).map(p=>land(p.x,p.z)-p.h);
+  const level=Math.max(.19,Math.max(...heights)+.065);
+  const deck=(x,y,z)=>point(edge+x,level+y,z);
+  const corners=bounds.map(([x,z])=>deck(x,0,z));
+  const drops=corners.map(p=>p.h-land(p.x,p.z));
+  const score=Math.max(...drops.map(n=>Math.abs(n)))+Math.max(0,-Math.min(...drops))*1.8+(d-6.5)*.34
+   +(route[0].x<1100&&side<0?1.2:0);
+  if(!best||score<best.score)best={score,side,yaw,road,deck,corners,
+   approach:E.sample(route,d-2.45),door:deck(1.45,0,-.50),inside:deck(1.45,0,.92)};
+ }
+ campSites.set(route,best);
+ return best;
+}
+const tentWake=6.35, tentSleepDuration=10;
+function tentSleepPose(time){
+ const stage=time<2.6?'approach':time<3.55?'enter':time<tentWake?'asleep':time<7.35?'exit':'return';
+ const progress=(start,end)=>smooth(cap((time-start)/(end-start),0,1));
+ const enter=progress(2.6,3.55),exit=progress(tentWake,7.35);
+ return {stage,walk:time<3.55||time>=tentWake,
+  near:time<2.6?progress(0,2.6):time<7.35?1:1-progress(7.35,tentSleepDuration),
+  inside:enter*(1-exit),crouch:progress(2.37,3.1)*(1-progress(6.95,7.55)),
+  night:progress(2.6,4.15)*(1-progress(tentWake,7.55))};
+}
 const STEP=17, samples=new Map();
 function grid(x,z){
  const k=x+':'+z;if(!samples.has(k))samples.set(k,pathV(x,land(x,z),z));return samples.get(k);
@@ -225,6 +258,19 @@ function attach(canvas){
   const direction=Math.atan2(b.x-a.x,b.z-a.z);
   const pos=E.roadPoint(route,d,offset);
   if(Math.abs(offset)>3.5)pos.h=Math.max(base.h-.2,land(pos.x,pos.z));
+  const site=camping?campSite(route):null;
+  const sleep=site&&action==='sleepTent'?tentSleepPose(actionTime):null;
+  const tentFacing=site?.yaw??direction;
+  const insideTent=sleep?.stage==='asleep'||sleep?.inside>.88;
+  if(sleep){
+   const pathPart=cap((sleep.near-.64)/.36,0,1),onRoad=cap(sleep.near/.64,0,1);
+   const approach=add(E.sample(route,mix(d,site.approach.d,onRoad)),0,.10,0);
+   const from=pathPart===0?approach:add(site.approach,0,.10,0),to=site.door;
+   for(const axis of ['x','z','h'])pos[axis]=mix(mix(from[axis],to[axis],pathPart),site.inside[axis],sleep.inside);
+   moving=sleep.walk;
+  }
+  const campStage=sleep?.stage??(site?'pitched':'');
+  if(canvas.dataset&&canvas.dataset.campStage!==campStage)canvas.dataset.campStage=campStage;
   const cafe=cafeSite?globalThis.TripCafe:null,cafeScene=action==='cafe'&&cafe?cafe.sample(actionTime):null;
   const cafePoint=(x,z,h=0)=>add(base,x*Math.cos(direction)+z*Math.sin(direction),h,z*Math.cos(direction)-x*Math.sin(direction));
   const terraceCorners=cafe?[[-7.78,5.05],[-2.96,5.05],[-2.96,8.42],[-7.78,8.42]].map(([x,z])=>{
@@ -255,7 +301,7 @@ function attach(canvas){
   const dx=actorPosition?pos.x-actorPosition.x:0,dz=actorPosition?pos.z-actorPosition.z:0,distance=Math.hypot(dx,dz);
   actorPosition=pos;
   const weatherMix=(current,next)=>current===null?next:mix(current,next,1-Math.exp(-dt*2.4));
-  const minute=clock%1440,dusk=Math.max(1-cap((minute-300)/125,0,1),cap((minute-1020)/125,0,1));
+  const minute=clock%1440,dusk=Math.max(1-cap((minute-300)/125,0,1),cap((minute-1020)/125,0,1),sleep?.night??0);
   wet=weatherMix(wet,weather.mud);rain=weatherMix(rain,weather.kind==='rain'?1:0);
   heat=weatherMix(heat,weather.kind==='heat'?1:0);dark=weatherMix(dark,dusk);
   const gust=weather.kind==='wind'?1.85:.65+rain*.8;
@@ -263,12 +309,14 @@ function attach(canvas){
   const travelBearing=direction+(viewDirection<0?Math.PI:0);
   const framing=cafeScene?.framing??0;
   const portrait=cafeScene?.portrait??0;
-  const target=mix(travelBearing+orbit+(clothingPreview?0:mode==='walk'?.32:mode==='cart'?.24:0),direction+.08-portrait*.57,framing);
+  const target=sleep?tentFacing-site.side*.39:
+   mix(travelBearing+orbit+(clothingPreview?0:mode==='walk'?.32:mode==='cart'?.24:0),direction+.08-portrait*.57,framing);
   angle=angular(angle,target,1-Math.exp(-dt*5.5));
   const facing=mode==='walk'&&(moving||steppingToWater)&&distance>.001?Math.atan2(dx,dz):travelBearing;
   const courting=action==='romance'&&socialGuests?.includes(romanceGuest);
   const approach=courting?smooth(cap(actionTime/.95,0,1))*smooth(cap((actionDuration-actionTime)/.7,0,1)):0;
-  const wantedYaw=cafeScene?direction+cafeScene.player.yaw:courting?direction+.62*approach:facing+(mode==='walk'?0:steer*.31);
+  const wantedYaw=sleep&&sleep.stage!=='approach'&&sleep.stage!=='return'?tentFacing:
+   cafeScene?direction+cafeScene.player.yaw:courting?direction+.62*approach:facing+(mode==='walk'?0:steer*.31);
   let turnDelta=0;
   if(actorYaw===null)actorYaw=wantedYaw;
   else{
@@ -285,12 +333,18 @@ function attach(canvas){
   const follow=mix(clothingPreview?4.9:viewpoint?-27:mode==='cart'?13:mode==='car'?10.1:mode==='walk'?8.65:8.6,6.25-portrait*1.14,framing);
   const focus=cafeScene?cafePoint(cafe.table.x-portrait*.41,cafe.table.z-.42):pos;
   const want={x:mix(pos.x,focus.x,framing)-fx*follow+rx*.29,h:mix(pos.h,terraceY,framing)+mix(clothingPreview?2.32:viewpoint?11:mode==='cart'?4.25:mode==='car'?3.65:3.28,3.06,framing),z:mix(pos.z,focus.z,framing)-fz*follow+rz*.29};
+  if(sleep){
+   const campFocus=(sleep.stage==='approach'||sleep.stage==='return')?.68:.86;
+   want.x=mix(pos.x,site.door.x,campFocus)-fx*7.4;
+   want.z=mix(pos.z,site.door.z,campFocus)-fz*7.4;
+   want.h=mix(pos.h,site.door.h,campFocus)+3.30;
+  }
   want.h=Math.max(want.h,land(want.x,want.z)+1.8);
   if(!camera||Math.hypot(want.x-camera.x,want.z-camera.z)>24)camera=want;
   else{const a=1-Math.exp(-dt*12);camera={x:mix(camera.x,want.x,a),h:mix(camera.h,want.h,a*.82),z:mix(camera.z,want.z,a)};}
   zoom=mix(zoom,reduced?1:1-cap(Math.abs(actualSpeed)/100,0,.5)*.14,1-Math.exp(-dt*3));
   wheelAngle+=actualSpeed*dt/.42;
-  const lookTarget=mix(look,-.126,framing);
+  const lookTarget=sleep?-.14:mix(look,-.126,framing);
   cameraLook=cameraLook===null?lookTarget:mix(cameraLook,lookTarget,1-Math.exp(-dt*9));
   const cam=camera,pitch=.08-cameraLook,cp=Math.cos(pitch),sp=Math.sin(pitch),focal=Math.min(W*.91,H*1.07)*zoom,horizon=H*.43;
   const skyShift=cameraLook*focal*.94;
@@ -396,7 +450,7 @@ function attach(canvas){
    if(clipped.length<3)return;
    const depth=clipped.reduce((n,p)=>n+p[2],0)/clipped.length, haze=cap((depth-35)/325,0,.86);
    const screen=clipped.map(([x,y,z])=>[W*.5+x*focal/z,horizon-y*focal/z]);
-   const photo=Boolean(portraitPatterns[material?.kind]);
+   const photo=Boolean(pattern&&pattern===portraitPatterns[material?.kind]);
    if(photo&&screen.length===3){
     const [[x0,y0],[x1,y1],[x2,y2]]=screen;
     if((x1-x0)*(y2-y0)-(x2-x0)*(y1-y0)<=.025)return;
@@ -409,7 +463,7 @@ function attach(canvas){
   }
   function heroFace(points,color,light,_bias,material){
    const portrait=portraitPatterns[material?.kind];
-   face(points,color,light,-1.8,portrait??heroPatterns[material?.kind],material,1,!portrait);
+   face(points,color,light,sleep?-.12:-1.8,portrait??heroPatterns[material?.kind],material,1,!portrait);
   }
   let actorRenderer='canvas';
   function projectHiker(scale,grade,footing){
@@ -424,7 +478,7 @@ function attach(canvas){
     bounds,canvasWidth:W,canvasHeight:H,horizon,focal});
    if(!sprite)return false;
    actorRenderer='webgl';
-   faces.push({sprite,...bounds,sway:0,opacity:1,layer,depth:z-1.8});
+   faces.push({sprite,...bounds,sway:0,opacity:1,layer,depth:z-(sleep?.14:1.8)});
    return true;
   }
   function billboard(bitmap,p,height,{sway=0,flip=false,opacity=1,colorShift=0,stride=null,guest=null}={}){
@@ -814,33 +868,78 @@ function attach(canvas){
    if(z>near&&z<34&&ctx.fillText)faces.push({icon:D.forage[pickup.kind].icon,x:W*.5+x*focal/z,y:horizon-y*focal/z,size:cap(focal*.62/z,13,28),layer:2,depth:z-.5});
   }
   const shift=(p,x,y,z)=>add(p,x*Math.cos(heading)+z*Math.sin(heading),y,z*Math.cos(heading)-x*Math.sin(heading));
-  if(camping){
-   const tent=shift(base,-3.9,0,5.2);
-   tent.h=land(tent.x,tent.z)+.17;
-   const point=(x,y,z)=>shift(tent,x,y,z);
-   const a=point(-1.8,0,-1.5),b=point(1.8,0,-1.5),c=point(1.8,0,1.5),d=point(-1.8,0,1.5);
-   const front=point(0,2.6,-1.5),back=point(0,2.6,1.5);
-   face([a,d,back,front],[137,137,76],1.08,-.40);
-   face([b,c,back,front],[115,125,73],.95,-.40);
-   face([a,b,front],[157,148,99],.88,-.43);
-   face([c,d,back],[122,126,76],.92,-.42);
-   face([point(-.85,0,-1.51),point(.85,0,-1.51),point(0,1.81,-1.51)],[51,61,47],1,-.47);
-   const fire=shift(base,-2.8,0,3.2);
-   fire.h=land(fire.x,fire.z)+.18;
-   for(let i=0;i<8;i++){
-    const a=i*TAU/8;
-    box(add(fire,Math.cos(a)*.65,0,Math.sin(a)*.65),.31,.18,.30,a,[117,109,91]);
+  let campFire=null;
+  if(site){
+   const {deck,corners,yaw}=site;
+   layer=1.24;
+   for(let i=0;i<4;i++){
+    const a=corners[i],b=corners[(i+1)%4],strips=Math.ceil(Math.hypot(a.x-b.x,a.z-b.z)/.64);
+    for(let j=0;j<strips;j++){
+     const u=between(a,b,j/strips),v=between(a,b,(j+1)/strips);
+     const footing=p=>({...p,h:Math.min(p.h-.28,land(p.x,p.z)-1.5)});
+     const low=footing(u),next=footing(v);
+     stoneFace([u,v,next,low],[112,108,91],.86+rand(i*23+j)*.19,0,stonePattern,.58);
+     const seam=between(u,low,.38),seamEnd=between(v,next,.38);
+     face([seam,seamEnd,add(seamEnd,0,-.042,0),add(seam,0,-.042,0)],[95,91,78],1,-.035);
+    }
    }
-   for(let i=0;i<5;i++){
-    const ember=add(fire,(i-2)*.12,0,Math.sin(i)*.29),rise=.40+.44*rand(i+Math.floor(seconds*8));
-    face([add(ember,-.23,0,-.13),add(ember,.20,0,.11),add(ember,.10,rise,0)],[242,123+i*16,45],1.16,-.7);
+   surface(...corners,[147-25*wet,126-23*wet,97-17*wet],1,-.09,dirtPattern,4);
+   surface(deck(-.38,0,-2.28),deck(.82,0,-2.28),deck(.82,0,-.1),deck(-.38,0,-.1),
+    [136,118,88],1,-.19,dirtPattern,2);
+   layer=2;
+   for(let i=0;i<12;i++){
+    const rock=deck(3.61+(rand(i+73)-.5)*.09,0,-2.42+i*.51);
+    box(rock,.26,.14+rand(i+62)*.095,.43,yaw+(rand(i+17)-.5)*.25,[121,116,100],-.03,-.028);
    }
+   const arch=(z,width,height)=>Array.from({length:17},(_,i)=>{
+    const angle=i*Math.PI/16;
+    return deck(1.45+Math.cos(angle)*width,.075+Math.sin(angle)**.85*height,z);
+   });
+   const tent=[arch(-.52,1.40,1.89),arch(.32,1.53,2.24),arch(1.61,1.51,2.16),arch(2.98,1.15,1.59)];
+   const door=arch(-.55,.98,1.58),black=[40,42,34],fly=[175,109,59],warmFly=[196,136,76],rib=[225,187,119];
+   const sleepingTint=insideTent?[111,76,39]:[57,57,44];
+   for(let i=0;i<16;i++){
+    for(let j=0;j<3;j++){
+     const a=tent[j],b=tent[j+1],lit=.77+.24*Math.sin((i+.5)*Math.PI/16)+.08*Math.cos(i*.44);
+     face([a[i],a[i+1],b[i+1],b[i]],j===0?warmFly:fly,lit);
+    }
+    face([tent[0][i],tent[0][i+1],door[i+1],door[i]],warmFly,.81+.19*Math.sin(i*.20),-.012);
+    face([tent[3][i],tent[3][i+1],deck(1.45,.075,2.98)],fly,.69);
+    const ridge=tent[1][i],next=tent[1][i+1];
+    face([ridge,next,add(next,0,.027,.027),add(ridge,0,.027,.027)],rib,.91,-.025);
+    const zipper=door[i],zip=door[i+1];
+    face([zipper,zip,add(zip,.020,.019,-.007),add(zipper,.020,.019,-.007)],rib,.88,-.032);
+   }
+   face(arch(2.78,1.10,1.42),sleepingTint,1);
+   box(deck(1.45,0,1.25),1.54,.08,2.64,yaw,[71,78,65],.039);
+   box(deck(1.51,0,1.54),.82,.10,1.67,yaw,[143,120,78],.11);
+   box(deck(1.51,0,2.23),.67,.12,.36,yaw,[201,173,112],.20);
+   face([deck(.18,.09,-.57),deck(2.71,.09,-.57),deck(2.68,.17,-.54),deck(.22,.17,-.54)],black,1,-.03);
+   for(const [x,stake,dir] of [[.19,-.04,-1],[2.70,3.28,1]]){
+    const line=[deck(x,1.01,-.43),deck(stake,.055,-1.38)];
+    face([...line,add(line[1],dir*.025,.017,0),add(line[0],dir*.025,.017,0)],rib,.83,-.04);
+    box(deck(stake,0,-1.38),.085,.14,.085,yaw,[104,85,62],.01);
+   }
+   const fire=deck(2.78,0,-1.82),coal=[62,50,42];
+   for(let i=0;i<11;i++){
+    const a=i*TAU/11,stone=add(fire,Math.cos(a)*.56,0,Math.sin(a)*.56),seed=i*13+2;
+    const rim=Array.from({length:6},(_,j)=>add(stone,Math.cos(j*TAU/6)*(.14+rand(seed+j)*.09),.06,Math.sin(j*TAU/6)*.15));
+    const crown=add(stone,(rand(seed)-.5)*.11,.16+rand(seed+1)*.13,-.016);
+    for(let j=0;j<rim.length;j++)face([rim[j],rim[(j+1)%6],crown],[117,113,102],.77+rand(seed+j)*.28,-.035);
+   }
+   for(let i=0;i<4;i++){
+    box(add(fire,0,.052,0),.16,.13,.76-i*.05,yaw+i*1.02,[80+i*5,56+i*4,39],i%2*.076,-.015);
+    const tip=add(fire,Math.sin(yaw+i*1.02)*.31,.213,Math.cos(yaw+i*1.02)*.31);
+    face([add(tip,-.053,0,0),add(tip,0,.063,.07),add(tip,.053,0,0)],i%2?coal:[192,78,35],1.18,-.09);
+   }
+   const [x,y,z]=tr(add(fire,0,.2,0));
+   if(z>near)campFire={x:W*.5+x*focal/z,y:horizon-y*focal/z,unit:focal/z};
   }
   const ink=[52,70,65];
   // Terrain-aligned ellipses soften the rim individually; never cast a box.
   const shadowWidth=mode==='car'?1.72:mode==='walk'?.76:.86,length=mode==='car'?2.42:mode==='walk'?.66:1.60;
   layer=1.5;
-  for(let l=0;l<7;l++){
+  if(!insideTent)for(let l=0;l<7;l++){
    const fade=1-l*.102;
    const shape=Array.from({length:24},(_,i)=>{
     const a=i*Math.PI/12;
@@ -914,7 +1013,7 @@ function attach(canvas){
    }
    const seat=actor.pose({mode:'bike',seconds,dt,reduced});
    WindHiker.draw(heroFace,([x,y,z])=>shift(pos,x*.83,y*.83+.59,z*.83-.46),seat,'bike',false,undefined,actorOptions);
-  }else{
+  }else if(!insideTent){
    if(mode!=='walk'){
     const isBike=mode==='bike',bikeColor=isBike?[192,147,66]:[94,128,108];
     for(const z of [-1.0,1.11])wheel(shift(pos,0,.39,z),.40,isBike?.12:.22,heading);
@@ -923,12 +1022,14 @@ function attach(canvas){
     box(shift(pos,0,0,.79),.69,.077,.074,heading,[75,81,65],1.11,-1.5);
    }
    const scale=mode==='walk'?1.20:1;
-   const pose=actor.pose({moving:moving||steppingToWater,mode,speed,actualSpeed:steppingToWater&&dt?distance/dt:actualSpeed,distance,scale,jump,seconds,dt,action:steppingToWater?'':action,actionTime:washing?washTime:actionTime,turn:steer,turnDelta,reduced,trekking:clothing!=='trail'});
-   const grade=washing?0:E.grade(route,d)*Math.cos(direction-heading);
-   const footing=mode==='walk'?.14:0;
+   const crouch=sleep?.crouch??0;
+   const pose=actor.pose({moving:moving||steppingToWater,mode,speed,actualSpeed:(steppingToWater||sleep)&&dt?distance/dt:actualSpeed,distance,scale,jump,seconds,dt,action:steppingToWater||sleep?'':action,actionTime:washing?washTime:actionTime,turn:steer,turnDelta,reduced,trekking:!sleep&&clothing!=='trail'});
+   const grade=washing||sleep?0:E.grade(route,d)*Math.cos(direction-heading);
+   const footing=sleep?.04:mode==='walk'?.14:0;
    const lift=E.jumpHeight(jump);
-   if(mode!=='walk'||clothing!=='trail'||action||damage||jump!==null||!projectHiker(scale,grade,footing)){
-    WindHiker.draw(heroFace,([x,y,z])=>shift(pos,x*scale,(y+z*grade)*scale+footing+lift,z*scale),pose,mode,damage,undefined,actorOptions);
+   if(mode!=='walk'||clothing!=='trail'||(action&&!sleep)||crouch>.02||damage||jump!==null||!projectHiker(scale,grade,footing)){
+    pose.lean+=crouch*.36;
+    WindHiker.draw(heroFace,([x,y,z])=>shift(pos,x*scale,(y*(1-crouch*.43)+z*grade)*scale+footing+lift,z*scale),pose,mode,damage,undefined,actorOptions);
    }
   }
   if(webglWasDrawn&&actorRenderer!=='webgl')hikerMotion?.reset();
@@ -1185,6 +1286,46 @@ function attach(canvas){
     ctx.lineWidth=.86;ctx.strokeStyle='rgba(226,240,242,'+rain*.43+')';ctx.stroke();
    }
   }
+  if(campFire&&ctx.createRadialGradient){
+   const {x,y,unit}=campFire,t=reduced?0:seconds;
+   const light=(cx,cy,rx,ry,color,middle)=>{
+    ctx.save();ctx.translate(cx,cy);ctx.scale(rx,ry);
+    const paint=ctx.createRadialGradient(0,0,0,0,0,1);
+    paint.addColorStop(0,color);paint.addColorStop(.47,middle);paint.addColorStop(1,'rgba(245,110,44,0)');
+    ctx.fillStyle=paint;ctx.fillRect(-1,-1,2,2);ctx.restore();
+   };
+   const flicker=.9+.09*Math.sin(t*13)+.06*Math.sin(t*20.3);
+   light(x,y+unit*.04,unit*1.78,unit*.63,'rgba(255,149,66,'+(.16+dark*.19)*flicker+')','rgba(241,106,34,.10)');
+   for(let i=0;i<4;i++){
+    const wave=.5+.5*Math.sin(t*(4.5+i*.72)+i*4),height=unit*(.44+wave*.36+(i===1?.26:0));
+    const width=unit*(.20+wave*.08),base=x+(i-1.5)*unit*.15,tip=Math.sin(t*7+i*2)*width*.64+gust*width*.20;
+    const flame=ctx.createLinearGradient(base,y,base+tip,y-height);
+    flame.addColorStop(0,'#ffcc75');flame.addColorStop(.24,'#fff1b5');
+    flame.addColorStop(.57,'rgba(255,157,44,.93)');flame.addColorStop(1,'rgba(227,78,32,.04)');
+    ctx.beginPath();ctx.moveTo(base-width*.63,y);
+    ctx.bezierCurveTo(base-width*1.20,y-height*.27,base+tip+width*.10,y-height*.51,base+tip,y-height);
+    ctx.bezierCurveTo(base+tip+width*.55,y-height*.67,base+width*1.13,y-height*.23,base+width*.62,y);
+    ctx.closePath();ctx.fillStyle=flame;ctx.fill();
+   }
+   if(!reduced){
+    for(let i=0;i<9;i++){
+     const age=(t*(.54+(i%3)*.11)+rand(i*11))%1;
+     const drift=(.12+.27*age)*Math.sin(i*5+age*8)+gust*age*age*.19;
+     const size=unit*(.035-age*.02);
+     ctx.fillStyle='rgba(255,192,103,'+(1-age)*.77+')';
+     ctx.fillRect(x+unit*drift,y-unit*(.44+age*1.34),size,size);
+    }
+   }
+  }
+  if(sleep?.stage==='asleep'&&ctx.fillText){
+   const [x,y,z]=tr(site.deck(1.45,2.56,.5));
+   if(z>near){
+    const alpha=reduced?1:.76+.24*Math.sin(actionTime*2.8);
+    ctx.save();ctx.globalAlpha=alpha;ctx.font='600 '+Math.round(cap(focal*.47/z,20,37))+'px system-ui';
+    ctx.textAlign='center';ctx.shadowColor='#302b25';ctx.shadowBlur=5;ctx.fillStyle='#ffe2a5';
+    ctx.fillText('Zzz',W*.5+x*focal/z,horizon-y*focal/z);ctx.restore();
+   }
+  }
   if(detained&&ctx.fillText){
    const caption=action==='scuffle'?'Vụ xô xát':'Đang giải quyết ở trạm cảnh sát';
    const width=Math.min(280,W-24),left=(W-width)*.5,top=H*.15;
@@ -1202,5 +1343,5 @@ function attach(canvas){
   guestHits=[];roadActors.clear();stopActors.clear();cafeGuestPrevious=null;cafeGuest.reset();actor.reset();follower.reset();hikerMotion?.reset();webglWasDrawn=false;
  }};
 }
-return {attach,land,stepGuest};
+return {attach,land,stepGuest,campSite,tentSleep:{wake:tentWake,duration:tentSleepDuration}};
 })();

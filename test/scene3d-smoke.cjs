@@ -52,6 +52,22 @@ delete c.Image;
 scene.reset();polygons=0;
 scene.render({route:ledge,d:4,camping:true,look:.5,clock:1260,seconds:2});
 assert(polygons>150);
+for(const [index,place] of c.TripData.places.entries()){
+ if(!E.canCamp({at:index}))continue;
+ const route=E.profile(index,place.id==='nho-que'?index-1:index+1),site=S.campSite(route);
+ for(const point of [...site.corners,site.door,site.inside]){
+  const clearance=point.h-S.land(point.x,point.z);
+  assert(clearance>=0&&clearance<2,place.id+' should have a campsite supported by nearby ground');
+ }
+}
+const campLabels=[],campCanvas={...canvas,dataset:{},getContext:()=>({...ctx,fillText:(label,...coords)=>{check(...coords);campLabels.push(label);}})};
+const campScene=S.attach(campCanvas);
+for(const [stage,time] of [['approach',1],['enter',3],['asleep',4.6],['exit',6.8],['return',8.1]]){
+ campLabels.length=0;
+ campScene.render({route:wetGorge,d:0,camping:true,clock:1260,seconds:time,action:'sleepTent',actionTime:time});
+ assert.equal(campCanvas.dataset.campStage,stage);
+ assert.equal(campLabels.includes('Zzz'),stage==='asleep');
+}
 scene.render({route:E.profile(0,1),d:20,mode:'cart',moving:true,actualSpeed:3,seconds:3});
 const Rig=c.WindHiker, rig=Rig.create();
 const portrait=c.TripAnMay,photoTriangles=[];

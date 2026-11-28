@@ -217,7 +217,7 @@ for(const dir of ['left','forward','back','right']){
  b.addEventListener('blur',release);
 }
 function guestAt(e){
- if(!in3d||!$('private-scene').hidden)return;
+ if(!in3d||!$('private-scene').hidden||activity?.kind==='sleepTent')return;
  const bounds=canvas.getBoundingClientRect();
  return scene?.hitGuest?.((e.clientX-bounds.left)/bounds.width,(e.clientY-bounds.top)/bounds.height);
 }
@@ -384,6 +384,15 @@ function service(k){
  }
  save();render();
 }
+function startTentSleep(){
+ if(s.campAt!==s.at||travel||cast||activity?.kind==='sleepTent')return;
+ if(!scene){service('sleepTent');return;}
+ if(!in3d)setView(true);
+ clearDrive();clothingPreview=false;viewpoint=false;orbit=0;look=0;
+ animate('sleepTent',TripScene3D.tentSleep.duration);
+ say('Đang đi vào lều nghỉ đến sáng.');
+ render();
+}
 function useSupply(kind){
  if(!travel){service(kind);return;}
  const before=currentCondition(),after={...s,...before};
@@ -459,12 +468,15 @@ function trailGuide(){
  const label=$('trail-label'),title=$('trail-title'),detail=$('trail-detail'),actions=$('trail-extra');
  const button=(text,fn)=>{const b=dom('button',text);b.type='button';b.addEventListener('click',fn);actions.append(b);};
  const t=travel, next=s.at===places.length-1?s.at-1:s.at+1;
- actions.replaceChildren();$('drive-controls').hidden=!in3d||Boolean(cast);
+ actions.replaceChildren();$('drive-controls').hidden=!in3d||Boolean(cast)||activity?.kind==='sleepTent';
  $('jump').hidden=activeMode()!=='walk';
  $('turn-around').hidden=!t;
  if(cast){
   label.textContent='ĐANG CÂU CÁ';title.textContent='Canh phao chìm';detail.textContent='Khi nhật ký báo phao chìm, bấm Giật cần.';
   button('Giật cần',catchNow);return;
+ }
+ if(activity?.kind==='sleepTent'){
+  label.textContent='CẮM TRẠI';title.textContent='Nghỉ trong lều';detail.textContent='Nhân vật sẽ tự ra lều lúc trời sáng.';return;
  }
  if(!in3d){
   label.textContent=geographic?'ĐỊA LÝ HÀ GIANG':'BẢN ĐỒ ĐỊNH VỊ';title.textContent=t?'Trên đường tới '+places[t.to].name:places[s.at].name;
@@ -481,7 +493,7 @@ function trailGuide(){
 }
 function renderWardrobe(local){
  const panel=$('wardrobe'),options=$('clothing-options');
- panel.hidden=!local||Boolean(travel||cast);
+ panel.hidden=!local||Boolean(travel||cast)||activity?.kind==='sleepTent';
  if(panel.hidden)return;
  $('current-clothing').textContent=clothing[s.wardrobe.active].name;
  const preview=$('preview-clothing');
@@ -512,14 +524,14 @@ function socialButton(text,click,disabled=false){
 }
 function renderNearbyGuests(){
  const nearby=$('nearby-guests');
- const people=$('private-scene').hidden&&activity?.kind!=='cafe'?(scene?.nearbyGuests?.()??[]).slice(0,4):[];
+ const people=$('private-scene').hidden&&activity?.kind!=='cafe'&&activity?.kind!=='sleepTent'?(scene?.nearbyGuests?.()??[]).slice(0,4):[];
  const stamp=people.map(person=>person.id+Number(person.road)).join('/');
  if(stamp===nearbySignature)return;
  nearbySignature=stamp;nearby.hidden=!people.length;
  nearby.replaceChildren(dom('strong','Trò chuyện với'),...people.map(person=>socialButton(person.name,()=>openGuest(person))));
 }
 function openGuest(person){
- if(!in3d||cast||activity?.kind==='cafe'||s.social.detained)return;
+ if(!in3d||cast||activity?.kind==='cafe'||activity?.kind==='sleepTent'||s.social.detained)return;
  const {id,road}=person;
  if(!person.canTalk){say('Tiến lại gần '+person.name+' để trò chuyện.');return;}
  if(road){
@@ -553,7 +565,7 @@ function renderSocial(local){
  const atStop=!travel&&!cast&&!s.social.detained;
  socialScene=atStop&&spot?.guests.length?spot.guests:null;
  shoreVisitors=atStop?S.bathing(s):[];
- panel.hidden=(!local&&!s.social.detained)||!spot||Boolean(travel||cast);
+ panel.hidden=(!local&&!s.social.detained)||!spot||Boolean(travel||cast)||activity?.kind==='sleepTent';
  if(panel.hidden)return;
  $('social-venue').textContent=s.social.detained?'Trạm cảnh sát':spot.name;
  $('social-stats').textContent='Uy tín '+s.social.reputation+' · '+s.social.followers.toLocaleString('vi-VN')+' theo dõi · '+s.social.clips+' clip';
@@ -746,7 +758,7 @@ function render(){
  $('cafe-controls').hidden=activity?.kind!=='cafe';
  if(travel){route(travel.plan,travel.d);supplyActions();return;}
  position(...coords(places[s.at]));
- if(activity?.kind==='cafe'){route(null);return;}
+ if(activity?.kind==='cafe'||activity?.kind==='sleepTent'){route(null);return;}
  if(s.social.detained){route(null);return;}
  if(cast){route(null);action('Giật cần',catchNow);return;}
  if(selected>=7)action('Đối chiếu trên bản đồ thật',()=>setView(false,true,selected));
@@ -807,7 +819,7 @@ function render(){
   if(E.canCamp(s)){
    if(s.campAt===s.at){
     action('Chờ tối ngắm sao',()=>{service('waitStars');if(!in3d)setView(true);look=.58;});
-    action('Ngủ trong lều đến sáng',()=>{service('sleepTent');look=0;});
+    action('Ngủ trong lều đến sáng',startTentSleep);
     action('Thu lều',()=>service('packTent'));
    }else action('Tự dựng lều',()=>service('pitchTent'));
   }
@@ -825,11 +837,17 @@ function finishCafe(){
 $('skip-cafe').onclick=finishCafe;
 function loop(ms){
  if(activity?.kind==='cafe'&&ms>=activity.until)finishCafe();
+ if(activity?.kind==='sleepTent'){
+  if(!activity.woke&&ms>=activity.at+TripScene3D.tentSleep.wake*1000){
+   activity.woke=true;idleElapsed=0;say(E.service(s,'sleepTent'));save();render();
+  }
+  if(ms>=activity.until){activity=null;clearDrive();render();}
+ }
  const elapsed=Math.max(0,(ms-(last||ms))/1000),dt=Math.min(.075,elapsed);last=ms;
  if(auto&&belowAutoThreshold()){setAuto(false);walkVelocity=0;steerPose=0;say('Đã dừng tự đi: có chỉ số dưới 30%. Dùng đồ tiếp tế trong túi.');}
  const manual=Number(pressing('forward'))-Number(pressing('back'));
  const privateScene=ms<(activity?.until??0)&&activity.kind==='private';
- const busy=privateScene||activity?.kind==='cafe'||ms<(activity?.until??0)&&(activity.kind==='bath'||activity.kind==='shower');
+ const busy=privateScene||activity?.kind==='cafe'||activity?.kind==='sleepTent'||ms<(activity?.until??0)&&(activity.kind==='bath'||activity.kind==='shower');
  if($('private-scene').hidden===privateScene)$('private-scene').hidden=!privateScene;
  const drive=in3d&&!cast&&!busy&&!phone.open&&!$('guest-dialog').open?(manual||(auto?(travel?.direction??(s.at===places.length-1?-1:1)):0)):0;
  motion=false;actualSpeed=0;speedKmh=0;

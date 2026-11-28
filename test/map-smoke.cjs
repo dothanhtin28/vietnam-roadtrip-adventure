@@ -3,7 +3,7 @@ const fs = require('node:fs'), vm = require('node:vm'), path = require('node:pat
 const root = path.resolve(__dirname, '..', 'map');
 const code = f => fs.readFileSync(path.join(root,f),'utf8');
 const c = vm.createContext({});
-for(const file of ['data.js','engine.js','social.js','cafe.js'])vm.runInContext(code(file),c);
+for(const file of ['data.js','engine.js','social.js','cafe.js','hiker3d.js','scene3d.js'])vm.runInContext(code(file),c);
 const E=c.TripEngine, D=c.TripData, s=E.fresh();
 const newTraveler=E.fresh();
 assert.equal(newTraveler.wardrobe.active,'trail');
@@ -120,7 +120,7 @@ class Element {
 }
 const nodes=new Map(),get=k=>{if(!nodes.has(k))nodes.set(k,new Element());return nodes.get(k);};
 let now=0,frame,sceneFrame;const saves=new Map();
-Object.assign(c,{TripScene3D:{attach:()=>({reset(){},render(v){sceneFrame=v;}})},window:new Element(),localStorage:{getItem:k=>saves.get(k),setItem:(k,v)=>saves.set(k,v)},document:{getElementById:get,createElement:()=>new Element(),createTextNode:t=>t},performance:{now:()=>now},matchMedia:()=>({matches:false}),requestAnimationFrame:f=>frame=f,confirm:()=>true});
+Object.assign(c,{TripScene3D:{...c.TripScene3D,attach:()=>({reset(){},render(v){sceneFrame=v;}})},window:new Element(),localStorage:{getItem:k=>saves.get(k),setItem:(k,v)=>saves.set(k,v)},document:{getElementById:get,createElement:()=>new Element(),createTextNode:t=>t},performance:{now:()=>now},matchMedia:()=>({matches:false}),requestAnimationFrame:f=>frame=f,confirm:()=>true});
 vm.runInContext(code('map.js'),c);
 const act=(re)=>{const b=get('actions').children.find(b=>re.test(b.textContent));assert(b,String(re));b.click();};
 const tick=n=>{for(let i=0;i<n;i++)frame(now+=16.67);};
@@ -417,6 +417,18 @@ assert.equal(sceneFrame.romanceGuest,'an');
 social('Ăn cùng');social('Mời đi hẹn hò');social('Ngỏ lời yêu');
 assert.match(get('social-response').textContent,/thêm thời gian/);
 act(/^Tự dựng lều/);act(/^Ngủ trong lều đến sáng/);
+tick(6);
+assert.equal(sceneFrame.action,'sleepTent');
+assert.equal(get('drive-controls').hidden,true);
+assert.equal(get('actions').children.length,0);
+const campsiteSave=()=>JSON.parse(saves.get('wind-trip-map-v1'));
+const sleepFood=campsiteSave().food;
+tick(Math.ceil(c.TripScene3D.tentSleep.wake*60));
+assert.equal(E.time(campsiteSave().clock),'06:00');
+assert.equal(campsiteSave().energy,100);
+tick(Math.ceil((c.TripScene3D.tentSleep.duration-c.TripScene3D.tentSleep.wake)*60));
+assert.equal(sceneFrame.action,'');
+assert.equal(campsiteSave().food,sleepFood-7,'One night should apply its food cost once');
 social('Mời đi hẹn hò');social('Ngỏ lời yêu');
 assert.match(get('social-response').textContent,/thành một đôi/);
 assert.equal(JSON.parse(saves.get('wind-trip-map-v1')).social.contacts.an.relationship,'dating');
