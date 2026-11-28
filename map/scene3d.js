@@ -40,6 +40,33 @@ function nearest(x,z){
  }
  return {dist:Math.sqrt(best),height,distance};
 }
+const routeOrigins=new WeakMap();
+function companionTrail(route,d,viewDirection,previous,dt,playerOffset=0){
+ if(!routeOrigins.has(route)){
+  const start=route[0],end=route.at(-1);
+  const origin=nearest(start.x,start.z).distance,destination=nearest(end.x,end.z).distance;
+  routeOrigins.set(route,{origin,sign:Math.sign(destination-origin)||1});
+ }
+ const {origin,sign}=routeOrigins.get(route),end=full.at(-1).d;
+ const player=cap(origin+sign*d,0,end),facing=sign*viewDirection,gap=3.15;
+ const behind=player-facing*gap;
+ // At a terminal the companion waits a few steps inside the connected road.
+ const target=behind<0?-behind:behind>end?2*end-behind:behind;
+ const first=!previous||Math.abs(player-previous.distance)>16;
+ const distance=first?target:stepGuest(previous.distance,target,2.65+Math.min(3,Math.abs(target-previous.distance)*.7),dt);
+ const step=first?0:distance-previous.distance;
+ // Leave room for the player only while passing, within the narrowest trail.
+ const clearance=.64*(1-smooth(cap(Math.abs(distance-player)/1.45,0,1)));
+ const lateral=clearance*(playerOffset<-.2?1:-1);
+ const ground=E.roadPoint(full,distance,lateral);
+ const a=E.sample(full,distance-.65),b=E.sample(full,distance+.65);
+ const forward=Math.abs(step)>.002?Math.sign(step):facing;
+ const bearing=Math.atan2(b.x-a.x,b.z-a.z);
+ const yaw=bearing+(forward<0?Math.PI:0);
+ const turn=first?0:Math.atan2(Math.sin(yaw-previous.yaw),Math.cos(yaw-previous.yaw))*(1-Math.exp(-dt*10));
+ const heading=first?yaw:previous.yaw+turn;
+ return {ground,distance,yaw:heading,turn,step:Math.abs(step),grade:E.grade(full,distance)*Math.cos(heading-bearing)};
+}
 function land(x,z){
  const p=nearest(x,z), beyond=Math.max(0,p.dist-7);
  const region=cap((765-z)/590,0,1);
@@ -219,6 +246,7 @@ function attach(canvas){
  let angle=null,camera=null,cameraLook=null,lastFrame=null,actorYaw=null,actorPosition=null,yawVelocity=0,zoom=1,wheelAngle=0,wet=null,rain=null,heat=null,dark=null;
  let densityScale=1,frameAverage=.025,qualityCheck=null;
  const actor=WindHiker.create(),follower=WindHiker.create(Math.PI*.63);
+ let companionWalk=null;
  const cafeGuest=WindHiker.create(Math.PI*.55);
  let cafeGuestPrevious=null;
  const hikerMotion=globalThis.TrailHikerMotion?.create();
@@ -234,7 +262,11 @@ function attach(canvas){
  const creatorAssets=Object.entries(globalThis.TripSocial?.creators??{}).map(([id,creator])=>creator.asset??id);
  const guestSeeds=new Map(Object.keys(globalThis.TripSocial?.creators??{}).map(id=>[id,Array.from(id).reduce((seed,char)=>(seed*31+char.charCodeAt(0))%65521,0)]));
  const creatorImages=Object.fromEntries([...new Set(creatorAssets)].map(id=>[id,image('assets/creator-'+id+'.webp')]));
+ const companionImages=Object.fromEntries(Object.keys(D.companions).map(id=>[id,{
+  front:image('assets/companion-'+id+'-front.webp'),back:image('assets/companion-'+id+'-back.webp')
+ }]));
  const localImages=Object.fromEntries(['woman','elder','child'].map(kind=>[kind,image('assets/resident-'+kind+'.webp')]));
+ const petImages={dog:image('assets/pet-dog.webp'),cat:image('assets/pet-cat.webp')};
  const grass=image('assets/ground-grass.webp'),dirt=image('assets/ground-trail.webp'),limestone=image('assets/karst-limestone.webp'),cliffShrub=image('assets/karst-shrub.webp');
  const heroImages=Object.fromEntries(['shell','canvas','leather','cordura'].map(kind=>[kind,image('assets/hiker-'+kind+'.webp')]));
  const portraitImages={anFace:image('assets/an-may-face.webp'),heroFace:image('assets/hero-face.jpg')};
@@ -481,14 +513,14 @@ function attach(canvas){
    faces.push({sprite,...bounds,sway:0,opacity:1,layer,depth:z-(sleep?.14:1.8)});
    return true;
   }
-  function billboard(bitmap,p,height,{sway=0,flip=false,opacity=1,colorShift=0,stride=null,guest=null}={}){
+  function billboard(bitmap,p,height,{sway=0,flip=false,opacity=1,colorShift=0,stride=null,guest=null,topFraction=1}={}){
    if(!bitmap?.naturalWidth)return false;
    const [x,y,depth]=tr(p);
    if(depth<=near||depth>165)return true;
-   const h=height*focal/depth,w=h*bitmap.naturalWidth/bitmap.naturalHeight;
+   const h=height*focal/depth,w=h*bitmap.naturalWidth/(bitmap.naturalHeight*topFraction);
    const left=W*.5+x*focal/depth-w*.5,top=horizon-y*focal/depth-h;
    if(left<W&&left+w>0&&top<H&&top+h>0){
-    faces.push({sprite:bitmap,left,top,width:w,height:h,flip,sway,opacity,layer,depth,colorShift,stride});
+    faces.push({sprite:bitmap,left,top,width:w,height:h,flip,sway,opacity,layer,depth,colorShift,stride,topFraction});
     if(guest)guestHits.push({...guest,left:left-5,top:top-25,right:left+w+5,bottom:top+h,depth,center:left+w/2,labelWidth:guest.name.length*3.8+8});
    }
    return true;
@@ -725,17 +757,20 @@ function attach(canvas){
     const crown=add(p,r*.18,r*(.44+rand(i+3)*.3),-r*.1);
     for(let j=0;j<rim.length;j++)face([rim[j],rim[(j+1)%rim.length],crown],[129,132,112],.77+.075*j,-.12);
    }
-   if(!washing)for(const [index] of shoreVisitors.entries()){
+   if(!washing)for(const [index,id] of shoreVisitors.entries()){
     const wave=reduced?0:Math.sin(seconds*.9+index)*.06;
     const swimmer=surface(.76+index*.72,.60,.012+wave);
     const head=add(swimmer,0,.30,0),hair=[55,37,29],skin=index?[195,138,104]:[167,115,82];
-    const ring=Array.from({length:9},(_,j)=>add(head,Math.sin(j*TAU/9)*.135,0,Math.cos(j*TAU/9)*.129));
-    for(let j=0;j<ring.length;j++){
-     const a=ring[j],b=ring[(j+1)%ring.length];
-     face([add(a,0,-.16,0),add(b,0,-.16,0),b,a],skin,.83+j*.026);
-     face([a,b,add(head,0,.23,.022)],hair,.84+j*.02);
+    const visitor=globalThis.TripSocial?.creators[id];
+    if(!billboard(creatorImages[visitor?.asset??id],swimmer,.55,{topFraction:.18,colorShift:visitor?.colorShift})){
+     const ring=Array.from({length:9},(_,j)=>add(head,Math.sin(j*TAU/9)*.135,0,Math.cos(j*TAU/9)*.129));
+     for(let j=0;j<ring.length;j++){
+      const a=ring[j],b=ring[(j+1)%ring.length];
+      face([add(a,0,-.16,0),add(b,0,-.16,0),b,a],skin,.83+j*.026);
+      face([a,b,add(head,0,.23,.022)],hair,.84+j*.02);
+     }
+     face([add(swimmer,-.26,.025,0),add(swimmer,.26,.025,0),add(swimmer,.17,.11,0),add(swimmer,-.17,.11,0)],skin,.82);
     }
-    face([add(swimmer,-.26,.025,0),add(swimmer,.26,.025,0),add(swimmer,.17,.11,0),add(swimmer,-.17,.11,0)],skin,.82);
     for(let j=0;j<9;j++){
      const reed=surface(.31+j*.103,.91,.012),height=.28+rand(19+j*9)*.57;
      face([reed,add(reed,.075,0,.033),add(reed,(j%2?.11:-.13)+wave,height,.078)],[102,129,62],1);
@@ -973,8 +1008,8 @@ function attach(canvas){
     }
     WindHiker.draw((points,color,light,_bias,material)=>{
      const pattern=portraitPatterns[material?.kind];
-     face(points,color,light,-.035,pattern,material,1,!pattern);
-    },world,pose,'walk',false,index?'anMay':undefined,{clothing,closeup:true,portrait:Boolean(index?portraitPatterns.anFace:portraitPatterns.heroFace)});
+     face(points,color,light,-.035,pattern??heroPatterns[material?.kind],material,1,!pattern);
+    },world,pose,'walk',false,index?'anMay':undefined,{clothing,closeup:true,materials:Boolean(heroPatterns.shell),portrait:Boolean(index?portraitPatterns.anFace:portraitPatterns.heroFace)});
     if(shot.held){
      const wrist=WindHiker.armPoints(pose)[1][2],center=world([wrist[0]-.092,wrist[1]+.012,wrist[2]+.016]);
      cupAt(center,yaw,shot.sip*.49,cupColors[index]);
@@ -1036,11 +1071,33 @@ function attach(canvas){
   webglWasDrawn=actorRenderer==='webgl';
   if(canvas.dataset&&canvas.dataset.characterRenderer!==actorRenderer)canvas.dataset.characterRenderer=actorRenderer;
   if(companion&&mode==='walk'){
-   const trail=E.sample(route,d-viewDirection*3.4);
-   const companionPos=shift(trail,-2.1,.14,d<3.4?-1.6:0);
-   const pose=follower.pose({moving,speed,actualSpeed,seconds,dt,turn:steer*.4,reduced});
-   WindHiker.draw((p,c,light)=>face(p,c,light,-1.05),([x,y,z])=>shift(companionPos,x*.93,y*.93,z*.93),pose,'walk',false,companion);
-  }
+   const previous=companionWalk;
+   companionWalk=companionTrail(route,d,viewDirection,previous,dt,offset);
+   const {ground,yaw,turn,step,grade}=companionWalk,scale=.93,co=Math.cos(yaw),si=Math.sin(yaw);
+   const phase=((previous?.phase??0)+step*TAU/1.42)%TAU;
+   const weight=mix(previous?.weight??0,dt?cap(step/(dt*2.2),0,1):0,1-Math.exp(-dt*12));
+   Object.assign(companionWalk,{phase,weight});
+   const relative=yaw-Math.atan2(cam.x-ground.x,cam.z-ground.z);
+   const front=Math.cos(relative)>.10,photos=companionImages[companion],picture=front?photos?.front:photos?.back;
+   const stride=!reduced&&weight>.025?{phase,weight,knees:[.69,.50]}:null;
+   const feet=add(ground,0,.15,0);
+   layer=1.51;
+   for(let i=0;i<4;i++){
+    const rim=Array.from({length:16},(_,j)=>{
+     const a=j*TAU/16,size=1-i*.13;
+     return add(feet,Math.cos(a)*.45*size,.019,Math.sin(a)*.38*size);
+    });
+    face(rim,[42,38,29],1,0,null,null,.057);
+   }
+   layer=2;
+   if(!billboard(picture??photos?.front,feet,2.27,{
+    flip:Math.sin(relative)>0,stride,sway:stride?Math.sin(phase)*weight*.018:0
+   })){
+    const pose=follower.pose({moving:step>.001,distance:step,actualSpeed:dt?step/dt:0,scale,seconds,dt,turnDelta:turn,reduced});
+    WindHiker.draw((p,c,light)=>face(p,c,light,-.55),([x,y,z])=>
+     add(ground,(x*co+z*si)*scale,.14+(y+z*grade)*scale,(z*co-x*si)*scale),pose,'walk',false,D.companions[companion]?.outfit??companion);
+   }
+  }else if(companionWalk){companionWalk=null;follower.reset();}
   for(const resident of residents){
    const {x,z,angle,size,phase,rig,outfit}=resident;
    const [lateral,,depth]=tr({x,z,h:cam.h});
@@ -1054,6 +1111,7 @@ function attach(canvas){
    const facing=angle+(stride<0?Math.PI:0);
    if(billboard(localImages[outfit],p,2.46*size,{
     flip:Math.sin(facing-Math.atan2(p.x-cam.x,p.z-cam.z))>0,
+    stride:walking?{phase:seconds*speed*6+phase,weight:.48,knees:[.71,.50]}:null,
     sway:walking?Math.sin(seconds*speed*6+phase)*.032:0
    }))continue;
    const cos=Math.cos(facing),sin=Math.sin(facing);
@@ -1141,7 +1199,7 @@ function attach(canvas){
   for(const farm of farms){
    if(Math.hypot(farm.x-cam.x,farm.z-cam.z)>61||!farm.rows.length)continue;
    const crop=farm.rows[Math.floor(farm.rows.length*.34)].crop;
-   billboard(farmer,crop,2.19,{sway:reduced?0:Math.sin(seconds*1.8+farm.x)*.057,flip:farm.kind==='tea'});
+   billboard(farmer,crop,1.59,{sway:reduced?0:Math.sin(seconds*1.8+farm.x)*.057,flip:farm.kind==='tea'});
   }
   if(dark<.62&&rain<.48){
    for(let i=0;i<6;i++){
@@ -1159,7 +1217,13 @@ function attach(canvas){
    }
   }
   pets.forEach((name,i)=>{
-   const dog=name==='dog',size=dog?1:.72,p=shift(pos,i%2?2.0:-2.0,0,-2.1-i*1.6);
+   const dog=name==='dog',size=dog?1:.72,at=d-viewDirection*(1.65+i*2.0);
+   const p=E.roadPoint(route,at,(i%2?1:-1)*.58);
+   p.h+=.15;
+   if(billboard(petImages[name],p,dog?.97:.66,{
+    flip:Math.sin(heading-Math.atan2(cam.x-p.x,cam.z-p.z))>0,
+    sway:moving&&!reduced?Math.sin(seconds*9+i)*.042:0
+   }))return;
    const color=dog?[163,117,77]:[195,170,135];
    const part=(x,y,z,w,h,l,c)=>box(shift(p,x*size,y*size,z*size),w*size,h*size,l*size,heading,c,0,-3.9);
    part(0,.26,0,.41,.34,.77,color);
@@ -1247,8 +1311,9 @@ function attach(canvas){
     ctx.translate(f.left+f.width*.5,f.top+f.height);
     ctx.rotate(f.sway);
     if(f.flip)ctx.scale(-1,1);
-    if(f.stride?.knees&&f.height>=55)drawGuestStride(f);
-    else ctx.drawImage(f.sprite,-f.width*.5,-f.height,f.width,f.height);
+   if(f.stride?.knees&&f.height>=55)drawGuestStride(f);
+   else if(f.topFraction<1)ctx.drawImage(f.sprite,0,0,f.sprite.naturalWidth,f.sprite.naturalHeight*f.topFraction,-f.width*.5,-f.height,f.width,f.height);
+   else ctx.drawImage(f.sprite,-f.width*.5,-f.height,f.width,f.height);
     ctx.restore();continue;
    }
    let polygon=f.screen;
@@ -1340,8 +1405,8 @@ function attach(canvas){
  }
  return {render,hitGuest,nearbyGuests:()=>guestHits.filter(hit=>hit.canTalk).sort((a,b)=>a.proximity-b.proximity),reset:()=>{
   angle=null;camera=null;cameraLook=null;actorYaw=null;actorPosition=null;yawVelocity=0;lastFrame=null;qualityCheck=null;wet=null;rain=null;heat=null;dark=null;zoom=1;wheelAngle=0;
-  guestHits=[];roadActors.clear();stopActors.clear();cafeGuestPrevious=null;cafeGuest.reset();actor.reset();follower.reset();hikerMotion?.reset();webglWasDrawn=false;
+  guestHits=[];roadActors.clear();stopActors.clear();cafeGuestPrevious=null;companionWalk=null;cafeGuest.reset();actor.reset();follower.reset();hikerMotion?.reset();webglWasDrawn=false;
  }};
 }
-return {attach,land,stepGuest,campSite,tentSleep:{wake:tentWake,duration:tentSleepDuration}};
+return {attach,land,stepGuest,companionTrail,campSite,tentSleep:{wake:tentWake,duration:tentSleepDuration}};
 })();

@@ -70,7 +70,7 @@ globalThis.WindHiker=(()=>{
   const F={...fabric,...outfits[outfit],...(hero?TripData.clothing[clothing]?.colors:null)};
   const jacket=hurt?[174,78,60]:F.jacket;
   let joint='Spine';
-  const textures=hero&&materials?new Map([
+  const textures=(hero||an)&&materials?new Map([
    [jacket,'shell'],[F.cuff,'shell'],[F.light,'shell'],[F.scarf,'shell'],
    [F.pants,'canvas'],[F.pantsEdge,'canvas'],[F.shoe,'leather'],[F.greenDark,'cordura'],[F.green,'cordura']
   ]):null;

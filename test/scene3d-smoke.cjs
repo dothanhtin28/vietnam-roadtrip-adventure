@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'), fs=require('node:fs'), path=require('node:path'), vm=require('node:vm');
 const root=path.join(__dirname,'..','map');
 const c=vm.createContext({});
-for(const f of ['data.js','engine.js','cafe.js','portrait-mesh.js','an-may.js','hero-face.js','hiker3d.js','scene3d.js'])vm.runInContext(fs.readFileSync(path.join(root,f),'utf8'),c);
+for(const f of ['data.js','engine.js','social.js','cafe.js','portrait-mesh.js','an-may.js','hero-face.js','hiker3d.js','scene3d.js'])vm.runInContext(fs.readFileSync(path.join(root,f),'utf8'),c);
 const E=c.TripEngine, S=c.TripScene3D, fresh=E.fresh;
 const up=E.trip(2,3,'walk'),down=E.trip(3,2,'walk'),mid=up.distance/2;
 assert(Math.abs(up.distance-down.distance)<1e-6);
@@ -37,6 +37,27 @@ for(const [idx,mode] of ['walk','bike','moto','car'].entries()){
 assert(Number.isFinite(S.land(580,420)));
 const [riverX,riverZ]=c.TripData.riverPath[4],ledge=E.profile(7,8);
 assert(S.land(riverX,riverZ)+50<S.land(ledge[0].x,ledge[0].z));
+const homeward=E.profile(9,8),fullTrail=E.profile(0,9);
+const gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+const waiting=S.companionTrail(homeward,0,1,null,.033);
+assert(gap(waiting.ground,E.sample(homeward,3.15))<.001,'At Nho Que the companion should stand inside the path');
+const walking=S.companionTrail(homeward,14,1,null,.033);
+assert(gap(walking.ground,E.sample(homeward,14-3.15))<.001,'On the ridge the companion follows the centerline');
+let turning=walking;
+for(let i=0;i<145;i++){
+ const next=S.companionTrail(homeward,14,-1,turning,.033);
+ const center=E.sample(fullTrail,next.distance);
+ assert(gap(next.ground,center)<=.641,'Passing the player must stay on the ridge');
+ assert(gap(next.ground,turning.ground)<.24,'Turning must avoid teleporting across the player');
+ turning=next;
+}
+assert(gap(turning.ground,E.sample(homeward,14+3.15))<.001);
+for(const id of Object.keys(c.TripData.companions))for(const view of ['front','back']){
+ assert(fs.existsSync(path.join(root,'assets','companion-'+id+'-'+view+'.webp')));
+}
+for(const [id,person] of Object.entries(c.TripSocial.creators)){
+ assert(fs.existsSync(path.join(root,'assets','creator-'+(person.asset??id)+'.webp')));
+}
 const limestone='assets/karst-limestone.webp',shrub='assets/karst-shrub.webp';
 for(const file of [limestone,shrub])assert(fs.existsSync(path.join(root,file)));
 c.Image=class {set src(file){this.file=file;this.naturalWidth=file===limestone||file===shrub?360:0;this.naturalHeight=this.naturalWidth;}};
@@ -147,6 +168,7 @@ assert.equal(typeof gltf.meshes[0].primitives[0].attributes.WEIGHTS_0,'number');
 const photo=gltf.meshes[0].primitives[1];
 assert.equal(gltf.accessors[photo.attributes.TEXCOORD_0].type,'VEC2');
 assert.equal(gltf.materials[photo.material].pbrMetallicRoughness.baseColorTexture.index,0);
+assert.equal(gltf.meshes[0].primitives.slice(2).every(part=>Number.isInteger(part.attributes.TEXCOORD_0)),true);
 const atlas=gltf.bufferViews[gltf.images[0].bufferView],atlasStart=28+rigBinary.readUInt32LE(12)+atlas.byteOffset;
 assert.deepEqual(rigBinary.subarray(atlasStart,atlasStart+atlas.byteLength),fs.readFileSync(path.join(root,'assets','hero-face.jpg')));
 const gait=Array.from({length:100},()=>rig.pose({moving:true,speed:.98,actualSpeed:2.5,dt:1/60}));

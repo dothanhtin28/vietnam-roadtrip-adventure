@@ -56,7 +56,8 @@ function data(values, arrayType, type, bounds = false, target) {
   return accessors.length - 1;
 }
 
-const groups = Array.from({ length: 2 }, () => ({ positions: [], colors: [], uvs: [], bones: [], weights: [], indices: [], vertices: new Map() }));
+const surfaces = ['plain', 'heroFace', 'shell', 'canvas', 'cordura', 'leather'];
+const groups = surfaces.map(() => ({ positions: [], colors: [], uvs: [], bones: [], weights: [], indices: [], vertices: new Map() }));
 const seams = ['LeftShin', 'RightShin', 'LeftForearm', 'RightForearm'];
 function influences(name, point) {
   const index = jointIndex.get(name), joint = joints[index], downstream = joints.find(j => j.parent === name && seams.includes(j.name));
@@ -69,24 +70,24 @@ function influences(name, point) {
 }
 WindHiker.draw((polygon, rgb, _light, _bias, texture, name) => {
   const portrait = texture?.kind === 'heroFace';
-  const { positions, colors, uvs, bones, weights, indices, vertices } = groups[portrait ? 1 : 0];
+  const { positions, colors, uvs, bones, weights, indices, vertices } = groups[surfaces.indexOf(texture?.kind ?? 'plain')];
   const paint = portrait ? null : new Color('rgb(' + rgb.join(',') + ')');
   const slots = polygon.map((point, i) => {
-    const identity = portrait ? texture.uv[i] : rgb;
+    const identity = [...(texture?.uv[i] ?? []), ...rgb];
     const key = name + ':' + point.map(v => v.toFixed(5)).join('/') + ':' + identity.join('/');
     if (vertices.has(key)) return vertices.get(key);
     const index = positions.length / 3;
     const [skin, amount] = influences(name, point);
     vertices.set(key, index);
     positions.push(...point);
-    if (portrait) uvs.push(...identity.map(value => value / (source.TripHeroFace.textureSize - 1)));
-    else colors.push(paint.r, paint.g, paint.b);
+    if (texture) uvs.push(...texture.uv[i].map(value => value / (portrait ? source.TripHeroFace.textureSize - 1 : 188)));
+    if (paint) colors.push(paint.r, paint.g, paint.b);
     bones.push(...skin);
     weights.push(...amount);
     return index;
   });
   for (let i = 1; i + 1 < slots.length; i++) indices.push(slots[0], slots[i], slots[i + 1]);
-}, point => point, rest, 'walk', false, undefined, { closeup: true, portrait: true });
+}, point => point, rest, 'walk', false, undefined, { closeup: true, portrait: true, materials: true });
 const primitives = groups.map(({ positions, colors, uvs, bones, weights, indices }, material) => {
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
@@ -98,8 +99,8 @@ const primitives = groups.map(({ positions, colors, uvs, bones, weights, indices
     JOINTS_0: data(bones, Uint16Array, 'VEC4', false, 34962),
     WEIGHTS_0: data(weights, Float32Array, 'VEC4', false, 34962)
   };
-  if (material === 1) attributes.TEXCOORD_0 = data(uvs, Float32Array, 'VEC2', false, 34962);
-  else attributes.COLOR_0 = data(colors, Float32Array, 'VEC3', false, 34962);
+  if (uvs.length) attributes.TEXCOORD_0 = data(uvs, Float32Array, 'VEC2', false, 34962);
+  if (colors.length) attributes.COLOR_0 = data(colors, Float32Array, 'VEC3', false, 34962);
   return { attributes, indices: data(indices, Uint16Array, 'SCALAR', false, 34963), material };
 });
 
@@ -139,20 +140,28 @@ const nodes = joints.map(({ name, parent, origin }) => {
 });
 nodes.push({ name: 'TrailHiker', mesh: 0, skin: 0 });
 const inverseBindMatrices = data(inverse, Float32Array, 'MAT4');
-const faceImage = bufferView(fs.readFileSync(path.join(root, 'map', 'assets', 'hero-face.jpg')));
+const assets = path.join(root, 'map', 'assets');
+const photos = surfaces.slice(1).map(kind => {
+  const portrait = kind === 'heroFace';
+  const jpeg = portrait ? fs.readFileSync(path.join(assets, 'hero-face.jpg')) :
+    execFileSync('magick', [path.join(assets, 'hiker-' + kind + '.webp'), '-background', 'white', '-alpha', 'remove', '-alpha', 'off',
+      '-resize', '180x180!', '-colorspace', 'gray', '+level', '76%,100%', '-quality', '84', 'jpeg:-']);
+  return { name: kind, mimeType: 'image/jpeg', bufferView: bufferView(jpeg) };
+});
 const binary = Buffer.concat(chunks);
 const json = {
   asset: { version: '2.0', generator: 'Vietnam Roadtrip hiker rig with Blender ' + motion.blender,
     extras: { stride: motion.stride, stance: motion.stance } },
   scenes: [{ nodes: [0, nodes.length - 1] }], scene: 0, nodes,
   meshes: [{ primitives }],
-  images: [{ name: 'TrailFaceAtlas', mimeType: 'image/jpeg', bufferView: faceImage }],
-  textures: [{ source: 0 }],
+  images: photos,
+  textures: photos.map((_, index) => ({ source: index })),
   extensionsUsed: ['KHR_materials_unlit'],
-  materials: [
-    { name: 'TrailOutfit', doubleSided: true, pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: .88 } },
-    { name: 'TrailFace', doubleSided: true, pbrMetallicRoughness: { baseColorTexture: { index: 0 } }, extensions: { KHR_materials_unlit: {} } }
-  ],
+  materials: surfaces.map((name, index) => ({
+    name, doubleSided: true,
+    pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: .88, ...(index ? { baseColorTexture: { index: index - 1 } } : {}) },
+    ...(name === 'heroFace' ? { extensions: { KHR_materials_unlit: {} } } : {})
+  })),
   skins: [{ inverseBindMatrices, joints: joints.map((_, i) => i), skeleton: 0 }],
   animations, accessors, bufferViews: views, buffers: [{ byteLength: binary.length }]
 };

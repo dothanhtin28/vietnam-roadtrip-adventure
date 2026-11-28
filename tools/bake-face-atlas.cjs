@@ -4,21 +4,31 @@ const path=require('node:path');
 const vm=require('node:vm');
 const {execFileSync}=require('node:child_process');
 const root=path.resolve(__dirname,'..');
+const heroLandmarks=[[112,113],[155,129],[201,148],[233,173],[267,206],[284,220],[319,246],[354,268],[408,300]];
 const portraits={
  'an-may':{source:'an-may.js',global:'TripAnMay',file:'an-may-face.webp',
   front:({x,pixelY})=>[349-x/.00138,pixelY],
   side:({x,z,pixelY})=>[1048+(z-.172)*435-Math.abs(x)*620,pixelY-9+Math.abs(x)*88]},
  hero:{source:'hero-face.js',global:'TripHeroFace',file:'hero-face.jpg',
   front:({x,pixelY})=>[324-x/.00145,pixelY],
-  side:({x,z,pixelY})=>[1024+(z-.177)*420-Math.abs(x)*575,pixelY*.99-3+Math.abs(x)*14]}
+  side:({x,z,pixelY})=>[1024+(z-.177)*420-Math.abs(x)*575,pixelY*.99-3+Math.abs(x)*14]},
+ 'hero-photo':{source:'hero-face.js',global:'TripHeroFace',file:'hero-face.jpg',size:[790,395],
+  front:({x,pixelY})=>{
+   const next=heroLandmarks.findIndex(([row])=>row>=pixelY),index=Math.max(1,next);
+   const [a,y]=heroLandmarks[index-1],[b,z]=heroLandmarks[index];
+   const h=y+(z-y)*(pixelY-a)/(b-a);
+   const width=88-Math.max(0,h-215)*.22-Math.max(0,h-241)*.36;
+   return [211-x*width/.158,h+.042*Math.abs(x*400)];
+  }}
 };
 const [character,sheet]=process.argv.slice(2),portrait=portraits[character];
-if(!portrait||!sheet)throw Error('Usage: node tools/bake-face-atlas.cjs <hero|an-may> <1254 x 1254 reference sheet>');
+if(!portrait||!sheet)throw Error('Usage: node tools/bake-face-atlas.cjs <hero|an-may|hero-photo> <reference sheet>');
 const shape=vm.createContext({});
 for(const file of ['portrait-mesh.js',portrait.source])vm.runInContext(fs.readFileSync(path.join(root,'map',file),'utf8'),shape);
 const {textureSize:size,end,rowCount,point,smooth}=shape[portrait.global];
 const normalize=(file,width,height)=>execFileSync('magick',[file,'-resize',width+'x'+height+'!','-alpha','off','-depth','8','rgb:-'],{maxBuffer:7_000_000});
-const photos=normalize(sheet,1254,1254);
+const [photoWidth,photoHeight]=portrait.size??[1254,1254];
+const photos=normalize(sheet,photoWidth,photoHeight);
 const original=character==='an-may'?normalize(path.join(root,'map/assets/creator-an.webp'),169,440):null;
 const output=Buffer.alloc(size*size*3);
 const lerp=(a,b,t)=>a+(b-a)*t;
@@ -34,8 +44,8 @@ for(let v=0;v<size;v++)for(let u=0;u<size;u++){
  const angle=(u/(size-1)*2-1)*end;
  const surface=point(v/(size-1)*(rowCount-1),angle);
  // The two photos share the eye and nose landmarks on the surface.
- const face=color(photos,1254,1254,...portrait.front(surface));
- const side=color(photos,1254,1254,...portrait.side(surface));
+ const face=color(photos,photoWidth,photoHeight,...portrait.front(surface));
+ const side=portrait.side?color(photos,photoWidth,photoHeight,...portrait.side(surface)):face;
  const sideWeight=smooth((Math.abs(angle)-.73)/.64)*.91;
  const {x,z,pixelY}=surface;
  const precise=original?color(original,169,440,92.8+(z-.172)*90-x*110,38.6+(pixelY-266)*.145+x*31):face;

@@ -37,8 +37,8 @@ globalThis.TripSocial=(()=>{
   ['KOC video ngắn','dựng clip về vẻ đẹp ven đường', 'Nếu quay một đoạn ở đây, anh muốn mở đầu bằng gì?']
  ];
  const visitingGroups=[
-  {gender:'female',first:'Mai Lan Hạ Vân Trúc Thu Ngọc Thanh Diệp Kim Hương Thư Nhã Hoài Minh Hà Tú Bích Ánh Trâm An Mỹ'.split(' '),last:['Vy','Lam','Nhi'],assets:['thao','quynh','linhnghe','yenchi','an','nhi']},
-  {gender:'male',first:'Hải Nam Tùng Sơn Phúc Vũ Lâm Tiến Nhật Bách Khang Phong Thái Đức'.split(' '),last:['Khánh','Huy'],assets:['duy','bao','khoi']}
+  {gender:'female',first:'Mai Lan Hạ Vân Trúc Thu Ngọc Thanh Diệp Kim Hương Thư Nhã Hoài Minh Hà Tú Bích Ánh Trâm An Mỹ'.split(' '),last:['Vy','Lam','Nhi'],assets:['thao','quynh','linhnghe','yenchi','an','nhi','teal-hiker']},
+  {gender:'male',first:'Hải Nam Tùng Sơn Phúc Vũ Lâm Tiến Nhật Bách Khang Phong Thái Đức'.split(' '),last:['Khánh','Huy'],assets:['duy','bao','khoi','camera-hiker']}
  ];
  let visitor=0;
  for(const {gender,first,last,assets} of visitingGroups){

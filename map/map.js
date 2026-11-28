@@ -273,7 +273,7 @@ function drawScene(ms){
  const clock=gameClock(),minute=Math.floor(clock);
  if(minute!==travelerMinute){travelerMinute=minute;roadGuests=S.travelAt(minute);}
  scene.render({route,d,mode:activeMode(),moving:motion,clothing:s.wardrobe.active,clothingPreview,socialGuests:socialScene,roadGuests,talkGuest:roadTalk,shoreVisitors,detained:Boolean(s.social.detained),bathSite:t?null:places[s.at].bath,cafeSite:!t&&s.at===0,offset:aside,speed:speedPose,actualSpeed,viewDirection:t?.facing,jump:jump?.phase??null,steer:steerPose,seconds:ms/1000,orbit,look,viewpoint,camping:s.campAt===s.at,pickup:t?.pickup,reduced,clock,weather:E.weather(clock),
-  action:cast?'fish':activity&&ms<activity.until?activity.kind:'',actionTime:cast?(ms-cast.start)/1000:activity?(ms-activity.at)/1000:0,actionDuration:activity?(activity.until-activity.at)/1000:0,romanceGuest:ms<(activity?.until??0)?activity.guest:null,hazard:t?.plan.hazards[t.nextHazard],damage:ms<hit,pets:Object.keys(s.pets).filter(k=>s.pets[k]===2),companion:companions[s.companion]?.outfit});
+  action:cast?'fish':activity&&ms<activity.until?activity.kind:'',actionTime:cast?(ms-cast.start)/1000:activity?(ms-activity.at)/1000:0,actionDuration:activity?(activity.until-activity.at)/1000:0,romanceGuest:ms<(activity?.until??0)?activity.guest:null,hazard:t?.plan.hazards[t.nextHazard],damage:ms<hit,pets:Object.keys(s.pets).filter(k=>s.pets[k]===2),companion:s.companion});
  renderNearbyGuests();
 }
 let showText='Giữ W hoặc nút ▲ để tự lên đường.';
@@ -776,10 +776,8 @@ function render(){
   if(person&&!s.companion&&!encounter.invited){
    const description=dom('p',person.name+' · '+person.bio);
    const card=dom('div');card.className='encounter';
-   if(person.portrait){
-    const portrait=dom('img');portrait.src=person.portrait;portrait.alt='Chân dung '+person.name;portrait.width=68;portrait.height=68;
-    card.append(portrait);
-   }
+   const portrait=dom('img');portrait.src='assets/companion-'+encounter.person+'-front.webp';portrait.alt='';portrait.width=68;portrait.height=68;
+   card.append(portrait);
    card.append(description);$('actions').append(card);
    action('Rủ '+person.name+' đi cùng',()=>{say(E.invite(s));save();render();});
   }

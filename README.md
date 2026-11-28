@@ -7,7 +7,8 @@ Mở `index.html` sau khi pull. Game mở ở góc nhìn 3D và chạy bằng HT
 - Bấm **Q** hoặc **Quay đầu** giữa chặng, rồi giữ **W / ↑** để đi về hướng vừa quay. Khi thấy nút **Nhặt**, bấm nút đó hoặc phím **E** để lấy vật phẩm bên cạnh. Đi sát vật phẩm cũng tự nhặt.
 - Kéo ngang để xoay camera, kéo dọc hoặc bấm nút ngước nhìn và nhìn xuống để ngắm cảnh. Bấm **Tự đi** để đi một chặng. Game dừng ở điểm đến hoặc khi no bụng, nước, thể lực hay máu xuống dưới 30%. Khi đang dừng giữa chặng, có thể dùng đồ trong túi.
 - Tuyến 3D giới hạn trong đường và lề, chưa phải thế giới mở. Né đá/gỗ bằng A/D, hoặc đi thẳng và chấp nhận va chạm. Lên dốc, bị thương, đói, khát và mệt đều ảnh hưởng tốc độ.
-- Khi đi bộ với bộ **Cam đường đèo**, nhân vật chính dùng rig GLB và các động tác dựng bằng Blender. Three.js chạy nhịp bước theo quãng đường và chạy động tác xoay theo góc quay. Gương mặt và mái tóc theo bản tham chiếu áo cam được dùng cả khi đi bộ, đổi trang phục, xem gần hoặc tham gia hoạt động đặc biệt. Bản game đã kèm GLB. Máy dựng lại rig từ mã nguồn dùng Blender 4.3, `npm ci` và `npm run build:hiker`.
+- Khi đi bộ với bộ **Cam đường đèo**, nhân vật chính dùng rig GLB với các động tác dựng bằng Blender, ảnh phủ gương mặt và chất liệu trang phục. Three.js chạy nhịp bước theo quãng đường và chạy động tác xoay theo góc quay. Bản game đã kèm GLB. Để dựng lại rig, dùng Blender 4.3, ImageMagick, `npm ci` và `npm run build:hiker`.
+- Bạn đồng hành bám theo tim đường và đi thành hàng trên đường mòn. Ảnh trước và sau đổi theo góc nhìn. Nhân vật và thú cưng trong cảnh 3D dùng ảnh hư cấu theo phong cách chụp thật. Một số hồ sơ khách lưu động dùng chung ảnh gốc.
 
 ## Hoạt động dọc đường
 - Nút ăn và uống trong túi có động tác riêng, kể cả khi dừng giữa chặng. Đi đường làm giảm sạch sẽ. Có thể tắm ở trạm nghỉ, hồ nhỏ ở Hà Giang, suối bên bến sông Lô hoặc ao đầu bản.
