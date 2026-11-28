@@ -37,6 +37,18 @@ for(const [idx,mode] of ['walk','bike','moto','car'].entries()){
 assert(Number.isFinite(S.land(580,420)));
 const [riverX,riverZ]=c.TripData.riverPath[4],ledge=E.profile(7,8);
 assert(S.land(riverX,riverZ)+50<S.land(ledge[0].x,ledge[0].z));
+const limestone='assets/karst-limestone.webp',shrub='assets/karst-shrub.webp';
+for(const file of [limestone,shrub])assert(fs.existsSync(path.join(root,file)));
+c.Image=class {set src(file){this.file=file;this.naturalWidth=file===limestone||file===shrub?360:0;this.naturalHeight=this.naturalWidth;}};
+let textured=0,shrubCount=0;
+const materials={...ctx,createPattern(bitmap){return bitmap.file;},transform:check,translate:check,rotate:check,scale:check,
+ drawImage(bitmap,...coords){check(...coords);if(bitmap.file===shrub)shrubCount++;},
+ set fillStyle(value){if(value===limestone)textured++;}};
+const wetGorge=E.profile(9,8),wetScene=S.attach({...canvas,getContext:()=>materials});
+wetScene.render({route:wetGorge,d:wetGorge.at(-1).d*.84,clock:806,moving:true,seconds:1.2});
+assert(textured>60,'The cliffs should draw limestone texture while it rains');
+assert(shrubCount>0,'Canyon shrubs should appear beside the route');
+delete c.Image;
 scene.reset();polygons=0;
 scene.render({route:ledge,d:4,camping:true,look:.5,clock:1260,seconds:2});
 assert(polygons>150);

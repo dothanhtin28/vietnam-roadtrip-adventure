@@ -10,12 +10,17 @@ const trailStart=E.profile(0,7).at(-1).d,ridgeEnd=E.profile(0,8).at(-1).d;
 const river=D.riverPath.map(([x,z])=>({x,z,h:18}));
 const canyonBlend=x=>cap((x-1115)/67,0,1);
 const smooth=t=>t*t*(3-2*t);
+function terrainNoise(x,z){
+ const a=Math.floor(x),b=Math.floor(z),u=smooth(x-a),v=smooth(z-b),seed=a*193+b*719;
+ return mix(mix(rand(seed),rand(seed+193),u),mix(rand(seed+719),rand(seed+912),u),v)*2-1;
+}
 const walkKnees={an:[.87,.52],bao:[.67,.50],'basket-maker':[.67,.59],duy:[.65,.54],'field-hand':[.63,.51],khoi:[.68,.59],linhnghe:[.74,.58],nhi:[.73,.54],quynh:[.66,.50],'tea-grower':[.68,.49],thao:[.64,.54],weaver:[.71,.49],yenchi:[.87,.48]};
 function stepGuest(distance,target,pace,dt){
  const gap=target-distance,maxStep=pace*dt;
  return distance+cap(gap,-maxStep,maxStep);
 }
-const roadEdge=d=>d>=trailStart?1.28+Math.sin(d*.16)*.10:3.48+Math.sin(d*.16)*.18+Math.sin(d*.49)*.07;
+const roadEdge=d=>d>=trailStart?1.28+Math.sin(d*.16)*.10+Math.sin(d*.52)*.045:3.48+Math.sin(d*.16)*.18+Math.sin(d*.49)*.07;
+const vergeWidth=d=>d>=trailStart?.26+.08*Math.sin(d*.37):.52;
 function riverPoint(x,z){
  let closest=Infinity,point=river[0];
  for(let i=1;i<river.length;i++){
@@ -47,11 +52,13 @@ function land(x,z){
  if(canyon===0)return rolling;
  const water=riverPoint(x,z).distance;
  const ridge=p.distance>=trailStart&&p.distance<ridgeEnd;
- const wall=smooth(cap((water-10+(Math.sin(z*.09)+Math.cos(x*.18))*2.9)/53,0,1));
- const rockHeight=135+folds*43+Math.sin(z*.075-x*.12)*8;
- const valley=mix(12,rockHeight,wall);
+ const cuts=terrainNoise(x*.046,z*.062)*5+terrainNoise(x*.129+19,z*.11)*1.6;
+ const wall=smooth(cap((water-10+(Math.sin(z*.09)+Math.cos(x*.18))*2.9+cuts)/53,0,1));
+ const rockHeight=135+folds*43+Math.sin(z*.075-x*.12)*8+terrainNoise(x*.042-12,z*.049)*6;
+ const weathering=(terrainNoise(x*.14,z*.12)*2.8+terrainNoise(x*.39,z*.36)*.72)*wall;
+ const valley=mix(12,rockHeight,wall)+weathering;
  const shoulder=1-smooth(cap((p.dist-(ridge?1.25:4))/(ridge?11:18),0,1));
- const ridgeCut=ridge?Math.min(valley,p.height-8-Math.max(0,p.dist-2)*1.55):valley;
+ const ridgeCut=ridge?Math.min(valley,Math.max(12,p.height-8-Math.max(0,p.dist-2)*1.55+weathering)):valley;
  return mix(rolling,mix(ridgeCut,p.height-.31,shoulder),canyon);
 }
 const STEP=17, samples=new Map();
@@ -80,7 +87,7 @@ for(const row of shoulders){
  const edge=roadEdge(row.d);
  row.ledge=[-1,1].map(side=>{
   const point=(w,h)=>add(row.p,row.nx*w*side,h,row.nz*w*side);
-  const top=point(edge+.52,.082),low=point(edge+3.4,-4);
+  const top=point(edge+vergeWidth(row.d),.082),low=point(edge+3.4,-4);
   low.h=Math.min(low.h,land(low.x,low.z)-1.3);
   return {top,low};
  });
@@ -107,17 +114,22 @@ for(let i=0;i<480;i++){
  const t=full.at(-1).d*rand(i*7+1),p=E.sample(full,t);
  const x=p.x+(rand(i*5+4)-.5)*230,z=p.z+(rand(i*5+6)-.5)*230;
  if(nearest(x,z).dist<10||D.places.some(v=>Math.hypot(x-v.x,z-v.y)<15))continue;
- plants.push({x,z,h:land(x,z),size:2.8+rand(i+7)*7,shade:i%4});
+ const h=land(x,z),karst=canyonBlend(x)>.55;
+ if(karst&&(h<21||Math.hypot(land(x+2,z)-land(x-2,z),land(x,z+2)-land(x,z-2))>6.1))continue;
+ const scrub=karst&&rand(i*17+1)<.66;
+ plants.push({x,z,h,size:scrub?1.5+rand(i+7)*3.8:2.8+rand(i+7)*7,shade:i%4,scrub});
 }
 const verge=[];
 for(let i=0;i<shoulders.length;i++){
- const {p,nx,nz}=shoulders[i];
+ const {p,nx,nz,d}=shoulders[i],karst=d>=trailStart&&p.x>1150;
  for(const side of [-1,1]){
-  const width=side*(5.1+rand(i*19+side)*5.5);
+  const width=side*(karst?roadEdge(d)+.69+rand(i*19+side)*2.3:5.1+rand(i*19+side)*5.5);
   const x=p.x+nx*width,z=p.z+nz*width;
-  if(nearest(x,z).dist<4.8)continue;
+  const near=nearest(x,z);
+  if(near.dist<(karst?roadEdge(near.distance)+.54:4.8))continue;
   const seed=i+side;
-  verge.push({x,z,h:land(x,z),size:.42+rand(i*5+side)*.95,seed,stone:rand(seed*3)>.84});
+  const stone=rand(seed*3)>(karst?.56:.84),scrub=karst&&!stone&&rand(seed*13)>.43;
+  verge.push({x,z,h:land(x,z),size:karst?.26+rand(i*5+side)*.87:.42+rand(i*5+side)*.95,seed,stone,scrub,karst});
  }
 }
 const houses=D.places.flatMap((p,i)=>{
@@ -189,11 +201,11 @@ function attach(canvas){
  const guestSeeds=new Map(Object.keys(globalThis.TripSocial?.creators??{}).map(id=>[id,Array.from(id).reduce((seed,char)=>(seed*31+char.charCodeAt(0))%65521,0)]));
  const creatorImages=Object.fromEntries([...new Set(creatorAssets)].map(id=>[id,image('assets/creator-'+id+'.webp')]));
  const localImages=Object.fromEntries(['woman','elder','child'].map(kind=>[kind,image('assets/resident-'+kind+'.webp')]));
- const grass=image('assets/ground-grass.webp'),dirt=image('assets/ground-trail.webp');
+ const grass=image('assets/ground-grass.webp'),dirt=image('assets/ground-trail.webp'),limestone=image('assets/karst-limestone.webp'),cliffShrub=image('assets/karst-shrub.webp');
  const heroImages=Object.fromEntries(['shell','canvas','leather','cordura'].map(kind=>[kind,image('assets/hiker-'+kind+'.webp')]));
  const portraitImages={anFace:image('assets/an-may-face.webp'),heroFace:image('assets/hero-face.jpg')};
  const heroPatterns={},portraitPatterns={},portraitLayers={};
- let grassPattern,dirtPattern;
+ let grassPattern,dirtPattern,stonePattern;
  const render=({route,d,mode='walk',moving=false,seconds=0,orbit=0,look=0,viewpoint=false,camping=false,pickup=null,hazard=null,damage=false,pets=[],companion,clothing='trail',clothingPreview=false,socialGuests=null,roadGuests=[],shoreVisitors=[],romanceGuest=null,talkGuest=null,detained=false,bathSite=null,cafeSite=false,offset=0,speed=0,actualSpeed=0,viewDirection=actualSpeed<0?-1:1,jump=null,action='',actionTime=0,actionDuration=8,steer=0,reduced=false,clock=450,weather=E.weather(clock)})=>{
   if(action||clothingPreview)mode='walk';
   guestHits=[];
@@ -347,6 +359,7 @@ function attach(canvas){
   const near=1.25, faces=[];let layer=0;
   if(!grassPattern&&grass?.naturalWidth)grassPattern=ctx.createPattern(grass,'repeat');
   if(!dirtPattern&&dirt?.naturalWidth)dirtPattern=ctx.createPattern(dirt,'repeat');
+  if(!stonePattern&&limestone?.naturalWidth)stonePattern=ctx.createPattern(limestone,'repeat');
   for(const [kind,bitmap] of Object.entries(heroImages)){
    if(!heroPatterns[kind]&&bitmap?.naturalWidth)heroPatterns[kind]=ctx.createPattern(bitmap,'repeat');
   }
@@ -390,7 +403,7 @@ function attach(canvas){
    if(screen.every(p=>p[0]<-4)||screen.every(p=>p[0]>W+4)||screen.every(p=>p[1]<-4)||screen.every(p=>p[1]>H+4))return;
    const opacity=layer===0&&panorama?.naturalWidth&&!viewpoint?coverage*(1-cap((depth-75)/175,0,.87)):coverage;
    faces.push({screen,color:'rgb('+c.map((n,i)=>Math.round(mix(n*shade,fog[i],haze))).join(',')+')',
-    depth:depth+bias,layer,opacity,pattern,material:material?.kind,closeMesh,photo,
+    depth:depth+bias,layer,opacity,pattern,material:material?.kind,strength:material?.strength??1,closeMesh,photo,
     uv:pattern?clipped.map(p=>[p[3],p[4]]):null,eyeDepth:photo?clipped.map(p=>p[2]):null});
   }
   function heroFace(points,color,light,_bias,material){
@@ -425,37 +438,74 @@ function attach(canvas){
    }
    return true;
   }
+  function stoneFace(points,color,light,bias=0,pattern=stonePattern,strength=1){
+   if(!pattern){face(points,color,light,bias);return;}
+   const [a,b,c]=points,ab=add(b,-a.x,-a.h,-a.z),ac=add(c,-a.x,-a.h,-a.z);
+   const nx=Math.abs(ab.h*ac.z-ab.z*ac.h),ny=Math.abs(ab.z*ac.x-ab.x*ac.z),nz=Math.abs(ab.x*ac.h-ab.h*ac.x);
+   const uv=points.map(p=>{
+    if(ny>=Math.max(nx,nz))return [p.x*32,p.z*32];
+    const horizontal=nz>=nx?p.x:p.z;
+    return [horizontal*31,-p.h*37+horizontal*1.6];
+   });
+   face(points,color,light,bias,pattern,{kind:'limestone',uv,strength});
+  }
+  function tileDetail(x,z){
+   const distance=Math.hypot(x+STEP*.5-cam.x,z+STEP*.5-cam.z);
+   if(canyonBlend(x+STEP*.5)>.31)return distance<34?4:distance<101?2:1;
+   return distance<35?2:1;
+  }
   const baseX=Math.floor(cam.x/STEP)*STEP,baseZ=Math.floor(cam.z/STEP)*STEP;
   for(let oz=-19;oz<=19;oz++)for(let ox=-19;ox<=19;ox++){
    const x=baseX+STEP*ox,z=baseZ+STEP*oz, cx=x+STEP/2-cam.x, cz=z+STEP/2-cam.z, forward=cx*fx+cz*fz;
    if(viewpoint?Math.hypot(cx,cz)>190:forward<-25||forward>320||Math.abs(cx*rx+cz*rz)>42+forward*1.12)continue;
-   const q=[grid(x,z),grid(x+STEP,z),grid(x+STEP,z+STEP),grid(x,z+STEP)];
-   const tint=cap((q[0].h-38)/165,0,.92),cliff=canyonBlend(x)*cap((Math.abs(q[1].h-q[0].h)+Math.abs(q[3].h-q[0].h))/29,.16,1);
-   const color=prairie.map((n,j)=>mix(mix(n,rock[j],tint),[155,151,133][j],cliff));
-   const light=cap(1+(q[1].h-q[0].h)*.013-(q[3].h-q[0].h)*.010,.79,1.19);
-   const mottling=.95+rand(x*11+z)*.11;
-   const nearTerrain=Math.hypot(cx,cz),segments=cliff>.22&&nearTerrain<135?2:grassPattern&&nearTerrain<32?3:1;
-   if(segments>1){
-    const step=STEP/segments,texture=cliff>.32||nearTerrain>=32?null:grassPattern;
-    for(let a=0;a<segments;a++)for(let b=0;b<segments;b++){
-     const gx=x+a*step,gz=z+b*step;
-     const p=[grid(gx,gz),grid(gx+step,gz),grid(gx+step,gz+step),grid(gx,gz+step)];
-     face([p[0],p[1],p[2]],color,light*mottling,0,texture);
-     face([p[0],p[2],p[3]],color,light*mottling,0,texture);
+   const distance=Math.hypot(cx,cz),segments=tileDetail(x,z),step=STEP/segments;
+   const west=segments>1?tileDetail(x-STEP,z):1,east=segments>1?tileDetail(x+STEP,z):1;
+   const north=segments>1?tileDetail(x,z-STEP):1,south=segments>1?tileDetail(x,z+STEP):1;
+   function vertex(i,j){
+    const px=x+i*step,pz=z+j*step;
+    const horizontal=i===0?west:i===segments?east:segments,vertical=j===0?north:j===segments?south:segments;
+    // Share the coarser neighbor's edge, so changing detail while walking does not open cracks.
+    if(horizontal<segments&&j>0&&j<segments){
+     const cells=j*horizontal/segments,edge=STEP/horizontal,base=Math.floor(cells);
+     return pathV(px,mix(grid(px,z+base*edge).h,grid(px,z+(base+1)*edge).h,cells-base),pz);
     }
-   }else{
-    face([q[0],q[1],q[2]],color,light*mottling);
-    face([q[0],q[2],q[3]],color,light*mottling);
+    if(vertical<segments&&i>0&&i<segments){
+     const cells=i*vertical/segments,edge=STEP/vertical,base=Math.floor(cells);
+     return pathV(px,mix(grid(x+base*edge,pz).h,grid(x+(base+1)*edge,pz).h,cells-base),pz);
+    }
+    return grid(px,pz);
+   }
+   const region=canyonBlend(x+STEP*.5),vertices=Array.from({length:segments+1},(_,i)=>Array.from({length:segments+1},(_,j)=>vertex(i,j)));
+   for(let i=0;i<segments;i++)for(let j=0;j<segments;j++){
+    const a=vertices[i][j],b=vertices[i+1][j],c=vertices[i+1][j+1],d=vertices[i][j+1];
+    const sx=(b.h-a.h+c.h-d.h)/(step*2),sz=(d.h-a.h+c.h-b.h)/(step*2),slope=Math.hypot(sx,sz);
+    const exposed=region*smooth(cap((slope-.34)/1.12,0,1)),tint=cap((a.h-38)/165,0,.86);
+    const shade=cap(1-(sx*.14-sz*.12)/(1+slope*.72)+terrainNoise(a.x*.033,a.z*.028)*.044,.77,1.18);
+    const color=prairie.map((v,k)=>mix(mix(mix(v,[110,124,88][k],region*.72),rock[k],tint*.53),[132-14*wet,126-13*wet,110-10*wet][k],exposed));
+    const isRock=region>.46||exposed>.25||slope>1.8&&a.h>55;
+    if(isRock){
+     const pattern=distance<225?stonePattern:null,strength=cap(.46+exposed*.65+(region<.2?.47:0),0,1);
+     stoneFace([a,b,c],color,shade,0,pattern,strength);stoneFace([a,c,d],color,shade,0,pattern,strength);
+    }else{
+     const pattern=distance<48?grassPattern:null;
+     face([a,b,c],color,shade,0,pattern);face([a,c,d],color,shade,0,pattern);
+    }
    }
   }
   if(base.x>1110){
    for(let i=1;i<waterEdges.length;i++){
     const [left,right]=waterEdges[i-1],[nextLeft,nextRight]=waterEdges[i];
-    face([left,right,nextRight,nextLeft],[52,139,128],.98+Math.sin(i*.19)*.022,-.15);
+    const across=(a,b,t,h=0)=>add(a,(b.x-a.x)*t,h,(b.z-a.z)*t);
+    const channels=[0,.17,.42,.75,1];
+    const colors=[[64,121,109],[57,136,122],[61,147,129],[62,133,119]];
+    for(let j=0;j<colors.length;j++){
+     const p=channels[j],q=channels[j+1],glow=1+Math.sin(i*.19+j*.7)*.025-wet*.10;
+     face([across(left,right,p),across(left,right,q),across(nextLeft,nextRight,q),across(nextLeft,nextRight,p)],colors[j],glow,-.15);
+    }
     if(i%3===0){
-     const shift=.45+Math.sin(seconds*.65+i)*.09,p=waterRows[i-1];
-     const edge=t=>add(left,(right.x-left.x)*t,.055,(right.z-left.z)*t);
-     face([edge(shift-.13),edge(shift+.17),add(p,(right.x-left.x)*.11,.06,(right.z-left.z)*.11+.22)],[119,185,161],1,-.38);
+     const shift=.21+rand(i*19)*.55+(reduced?0:Math.sin(seconds*.65+i)*.05),width=.045+rand(i*3)*.12;
+     const a=across(left,right,shift-width,.044),b=across(left,right,shift+width,.044);
+     face([a,b,add(b,0,.003,.27),add(a,0,.003,.2)],[166,203,175],1,-.35,null,null,.22+rand(i)*.20);
     }
    }
   }
@@ -501,30 +551,37 @@ function attach(canvas){
    const a=shoulders[i-1],b=shoulders[i];
    const distance=Math.hypot(a.p.x-cam.x,a.p.z-cam.z);
    if(distance>190)continue;
-   const edgeA=roadEdge(a.d),edgeB=roadEdge(b.d);
+   const edgeA=roadEdge(a.d),edgeB=roadEdge(b.d),narrow=a.d>=trailStart;
    const pattern=distance<44?dirtPattern:null,shoulder=distance<38?grassPattern:null;
    for(const side of [-1,1]){
     if(a.ledge&&b.ledge){
      const index=(side+1)/2,{top:topA,low:lowA}=a.ledge[index],{top:topB,low:lowB}=b.ledge[index];
      const color=[132,130,113],light=.91+rand(i*7)*.14;
      layer=.96;
-     face([topA,topB,lowB],color,light,-3.03);
-     face([topA,lowB,lowA],color,light*.92,-3.03);
+     stoneFace([topA,topB,lowB],color,light,-3.03,distance<105?stonePattern:null);
+     stoneFace([topA,lowB,lowA],color,light*.92,-3.03,distance<105?stonePattern:null);
      layer=1;
     }
-    surface(strip(a,side*(edgeA+.52),.09),strip(a,side*edgeA,.12),strip(b,side*edgeB,.12),strip(b,side*(edgeB+.52),.09),
-     [128-25*wet,130-24*wet,80-12*wet],1,-3.09,shoulder,1);
+    const border=narrow?mix(.18,.77,rand(i*27+side)):1;
+    const edgeColor=[128-25*wet,130-24*wet,80-12*wet].map((n,k)=>mix([125,114,94][k],n,border));
+    surface(strip(a,side*(edgeA+vergeWidth(a.d)),.09),strip(a,side*edgeA,.12),strip(b,side*edgeB,.12),strip(b,side*(edgeB+vergeWidth(b.d)),.09),
+     edgeColor,1,-3.09,narrow&&border<.48?pattern:shoulder,1);
    }
    surface(strip(a,-edgeA,.13),strip(a,edgeA,.13),strip(b,edgeB,.13),strip(b,-edgeB,.13),road,.98+rand(i)*.032,-3.14,pattern,pattern&&distance<22?3:1);
    if(a.d<trailStart&&(!pattern||wet>.18))for(const side of [-1,1]){
     const left=side*1.55-.4,right=side*1.55+.4;
     face([strip(a,left,.16),strip(a,right,.16),strip(b,right,.16),strip(b,left,.16)],track,.98+rand(i+side)*.045,-3.23);
    }
-   if(a.d<trailStart&&wet>.18&&rand(i*11)>.72){
-    const side=rand(i*41)>.5?1:-1,mid=side*(.78+rand(i)*1.48),width=(.22+rand(i*3)*.76)*wet;
+   if(wet>.18&&rand(i*11)>(narrow?.81:.72)){
+    const side=rand(i*41)>.5?1:-1,mid=side*(narrow?.26+rand(i)*.40:.78+rand(i)*1.48),width=(narrow?.13+rand(i*3)*.36:.22+rand(i*3)*.76)*wet;
     const puddle=[strip(a,mid-width*.57,.182),strip(a,mid+width*.40,.184),strip(b,mid+width,.183),
      strip(b,mid-width*.68,.182),strip(a,mid-width,.182)];
-    face(puddle,[112,129,121],.93,-3.34);
+    face(puddle,narrow?[99,111,105]:[112,129,121],.93,-3.34,null,null,narrow?.43:.83);
+    if(narrow){
+     const glint=.19+.085*Math.sin(seconds*3+i);
+     face([strip(a,mid-width*.39,.185),strip(a,mid-width*.13,.185),strip(b,mid+width*.32,.185),strip(b,mid,.185)],
+      [171,183,171],1,-3.37,null,null,wet*glint);
+    }
    }
    if(a.d<trailStart&&a.p.x>1170&&a.p.z>200){
     const r=riverPoint(a.p.x,a.p.z),side=Math.sign((r.x-a.p.x)*a.nx+(r.z-a.p.z)*a.nz),w=side*(edgeA+.28);
@@ -655,11 +712,27 @@ function attach(canvas){
    const dx=p.x-cam.x,dz=p.z-cam.z,depth=dx*fx+dz*fz;
    if(depth<0||depth>63||Math.abs(dx*rx+dz*rz)>depth*.9+5)continue;
    if(p.stone){
+    if(p.karst){
+     const radius=p.size*.63;
+     const rim=Array.from({length:7},(_,i)=>{
+      const a=i*TAU/7+p.seed,r=radius*(.62+rand(i+p.seed*7)*.38);
+      return add(p,Math.cos(a)*r,.021,Math.sin(a)*r*.76);
+     });
+     const crown=rim.map((v,i)=>add(p,(v.x-p.x)*.62+.045,radius*(.42+rand(i+p.seed)*.36),(v.z-p.z)*.57-.02));
+     const stone=[127,125,108];
+     for(let i=0;i<rim.length;i++){
+      const j=(i+1)%rim.length,shade=.77+rand(i+p.seed*3)*.29;
+      stoneFace([rim[i],rim[j],crown[j]],stone,shade);stoneFace([rim[i],crown[j],crown[i]],stone,shade);
+      stoneFace([crown[i],crown[j],add(p,.036,radius*.73,0)],stone,shade*1.04);
+     }
+     continue;
+    }
     const r=p.size*.83,top=add(p,r*.19,r*.61,r*.12);
     const rim=Array.from({length:5},(_,i)=>add(p,Math.sin(i*Math.PI*2/5)*r,.03,Math.cos(i*Math.PI*2/5)*r*.83));
     for(let i=0;i<rim.length;i++)face([rim[i],rim[(i+1)%rim.length],top],[123,124,107],.79+i*.095);
     continue;
    }
+   if(p.scrub&&billboard(cliffShrub,p,p.size*1.58,{sway:reduced?0:Math.sin(seconds*2.4+p.seed)*.022*gust,flip:p.seed%2===0}))continue;
    const breeze=reduced?0:Math.sin(seconds*2.7+p.seed*.54)*.21*gust;
    const count=depth<25?7:4;
    for(let i=0;i<count;i++){
@@ -673,6 +746,7 @@ function attach(canvas){
   for(const p of plants){
    const dx=p.x-cam.x,dz=p.z-cam.z, ahead=dx*fx+dz*fz;
    if(ahead<0||ahead>242||Math.abs(dx*rx+dz*rz)>32+ahead*.97)continue;
+   if(p.scrub&&billboard(cliffShrub,p,p.size,{sway:reduced?0:Math.sin(seconds*1.6+p.x)*.014*gust,opacity:1-cap((ahead-90)/70,0,.8),flip:p.shade%2===0}))continue;
    if(tree?.naturalWidth){
     const [x,y,depth]=tr(p);
     if(depth<near+2||depth>160)continue;
@@ -1004,13 +1078,13 @@ function attach(canvas){
    const determinant=du1*dv2-du2*dv1;
    if(Math.abs(determinant)<.01)return;
    const screenArea=Math.abs((x1-x0)*(y2-y0)-(x2-x0)*(y1-y0));
-   if(f.material&&screenArea<(f.photo ? .025 : clothingPreview?22:57))return;
+   if(f.material&&screenArea<(f.photo ? .025 : f.material==='limestone'?4:clothingPreview?22:57))return;
    const ax=((x1-x0)*dv2-(x2-x0)*dv1)/determinant;
    const ay=((y1-y0)*dv2-(y2-y0)*dv1)/determinant;
    const bx=(du1*(x2-x0)-du2*(x1-x0))/determinant;
    const by=(du1*(y2-y0)-du2*(y1-y0))/determinant;
    ctx.save();
-   if(f.material)ctx.globalAlpha=f.photo?1:f.material==='shell'?.14:.24;
+   if(f.material)ctx.globalAlpha=f.photo?1:f.material==='limestone'?cap((223-f.depth)/172,0,.84)*(1-.13*wet)*f.strength:f.material==='shell'?.14:.24;
    else ctx.globalAlpha=cap((48-f.depth)/22,0,.82)*(f.layer===1?1-wet*.60:1);
    ctx.transform(ax,ay,bx,by,x0-ax*u0-bx*v0,y0-ay*u0-by*v0);
    ctx.fillStyle=f.pattern;ctx.fill();
@@ -1097,15 +1171,15 @@ function attach(canvas){
    ctx.fillStyle='rgba(22,36,72,'+dark*.56+')';ctx.fillRect(0,0,W,H);
   }
   if(rain>.03){
-   ctx.fillStyle='rgba(63,86,103,'+rain*.29+')';ctx.fillRect(0,0,W,H);
+   ctx.fillStyle='rgba(63,86,103,'+rain*(base.x>1145?.19:.25)+')';ctx.fillRect(0,0,W,H);
    if(!reduced){
     ctx.beginPath();
-    for(let i=0;i<112;i++){
+    for(let i=0;i<96;i++){
      const t=seconds*(.65+rand(i+8)*.53),v=(rand(i*7)+t)%1,u=(rand(i*13)+t*.16)%1;
-     const x=u*W,y=v*H,len=9+rand(i*11)*25;
+     const x=u*W,y=v*H,len=6+rand(i*11)*23;
      ctx.moveTo(x,y);ctx.lineTo(x-len*.31,y-len);
     }
-    ctx.lineWidth=1;ctx.strokeStyle='rgba(226,240,242,'+rain*.55+')';ctx.stroke();
+    ctx.lineWidth=.86;ctx.strokeStyle='rgba(226,240,242,'+rain*.43+')';ctx.stroke();
    }
   }
   if(detained&&ctx.fillText){
